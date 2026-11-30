@@ -5,6 +5,8 @@ import { RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { UiAlert, UiAvatar, UiButton, UiCard, UiIcon, UiPageHeader, UiSpinner } from '@shared/ui';
 import { UserProfile } from '@core/models/user.model';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '@env/environment';
 
 
 @Component({
@@ -19,6 +21,17 @@ export class Profile implements OnInit {
   readonly error = signal<string | null>(null);
 
   isEditing = signal(false);
+  private readonly http = inject(HttpClient);
+  readonly apiKey = signal<string | null>(null);
+  readonly apiKeyError = signal(false);
+
+  generateApiKey(): void {
+    this.apiKeyError.set(false);
+    this.http.post<{ key: string }>(`${environment.apiUrl}/api-keys/`, { name: 'default' }).subscribe({
+      next: (res) => this.apiKey.set(res.key),
+      error: () => this.apiKeyError.set(true),
+    });
+  }
 
   startEdit(): void {
     this.isEditing.set(true);

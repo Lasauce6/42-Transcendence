@@ -99,7 +99,9 @@
       "NO_ACCOUNT": "No account? Sign up",
       "TITLE": "Welcome back",
       "SUBTITLE": "Sign in to get back to your conversations and friends.",
-      "USERNAME_PLACEHOLDER": "Your username"
+      "USERNAME_PLACEHOLDER": "Your username",
+      "IDENTIFIER_LABEL": "Username or email",
+      "IDENTIFIER_PLACEHOLDER": "username or you@email.com"
     },
     "REGISTER": {
       "USERNAME_LABEL": "Username",
@@ -145,6 +147,13 @@
     "SECURITY": "Security",
     "SECURITY_TEXT": "Protect your account with two-factor authentication: a one-time code will be required every time you sign in.",
     "ENABLE_2FA": "Enable 2FA",
+    "API_KEYS": {
+      "TITLE": "API key",
+      "TEXT": "Generate a key to use the API with the X-API-Key header. It will only be shown once.",
+      "CREATE": "Generate a key",
+      "CREATED": "Copy your key now: it will never be shown again.",
+      "ERROR": "Could not generate the key. Please try again."
+    },
     "EDIT": {
       "INFO_TITLE": "Information",
       "USERNAME": "Username",
@@ -342,7 +351,7 @@
           "items": [
             "We use no advertising cookies and no tracking tools.",
             "Your preferred language is saved in your browser so it applies on your next visit.",
-            "Your sign-in tokens are kept in memory during your visit and cleared when you sign out."
+            "Your sign-in tokens are stored in your browser so you stay signed in across tabs, and cleared when you sign out."
           ]
         },
         {
