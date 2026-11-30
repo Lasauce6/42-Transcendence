@@ -60,11 +60,13 @@ initialization and the TLS material generation.
 | Docker Engine + Compose v2 | recent | the only hard requirement |
 | GNU `make` | any | drives all commands |
 | Git | any | to clone the repository |
-| A modern browser | — | Chrome / Firefox / Edge |
+| A modern browser | — | Chrome / Firefox / Edge / Safari |
 
 No local Node.js or Python installation is required: everything runs in containers.
 Ports **8080** and **4443** must be free on the host (the site is served on
-`https://localhost:4443` with a self-signed certificate — accept the browser warning).
+`https://localhost:4443` with a self-signed certificate — accept the browser warning;
+on **Safari**, see [Browser Support](#browser-support): the certificate is
+SAN-compliant, but first visit still requires passing the interstitial or trusting it).
 
 ### First run
 
@@ -427,7 +429,7 @@ accounts/tokens).
 | 9 | Complete notification system | Minor | 1 | `Notification` model + real-time push (NotificationConsumer) + REST inbox with read tracking for message/friend events | oamairi, ydembele |
 | 10 | File upload and management | Minor | 1 | Chat attachments: multi-type uploads ≤ 5 MB, client+server validation, signed-token downloads, previews, deletion; avatars | oamairi, rbaticle, msingh, ydembele |
 | 11 | Multiple languages (≥ 3) | Minor | 1 | ngx-translate with complete FR/EN/ES catalogs, UI switcher, per-user preference, CI-checkable `i18n:check` | msingh, ydembele |
-| 12 | Additional browsers support | Minor | 1 | Every page and feature tested on Chrome, Firefox and Edge (desktop + mobile widths): same layout, no console error, real-time chat works across browsers. Only standard APIs (WebSocket, fetch, CSS grid/flex). Limitations documented in [Browser Support](#browser-support) | ydembele, romukena |
+| 12 | Additional browsers support | Minor | 1 | Every page and feature tested on Chrome, Firefox, Edge and Safari (desktop + mobile widths): same layout, no console error, real-time chat works across browsers. Only standard APIs (WebSocket, fetch, CSS grid/flex). The TLS certificate carries a SAN + `serverAuth` EKU so Safari accepts it. Limitations documented in [Browser Support](#browser-support) | ydembele, romukena |
 | 13 | Remote authentication (OAuth 2.0) | Minor | 1 | django-allauth with a **custom provider for the 42 API** + Google + GitHub | rbaticle, romukena |
 | 14 | Two-factor authentication | Minor | 1 | TOTP (pyotp + QR), Fernet-encrypted secrets, 10 hashed backup codes, 2FA enforcement on chat | rbaticle, romukena |
 | 15 | Custom-made design system | Minor | 1 | 14 reusable Angular components in `shared/ui` (button, card, avatar, badge, field, alert, spinner, progress, list item, empty state, file card, message bubble, page header, icon), Tailwind v4 theme tokens (colour palette, typography with Space Grotesk / JetBrains Mono, radii), custom SVG icon set, all documented on the `/design-system` page | msingh |
@@ -583,19 +585,48 @@ code. AI was used for:
 | Google Chrome | Blink | latest stable | ✅ full support (reference browser) |
 | Mozilla Firefox | Gecko | latest stable | ✅ full support |
 | Microsoft Edge | Blink | latest stable | ✅ full support |
-| Safari | WebKit | — | ⚠️ not tested (no macOS machine in the team) |
+| Safari | WebKit | 26.6.2 (macOS 26) | ✅ full support |
 
 How it was tested: every page (login, register, home, chat, friends, profile,
 notifications, admin, privacy, terms, design system, API docs) at desktop (1440px)
 and mobile (390px) widths, checking the console for errors, plus a real-time chat
-test between two users connected at the same time.
+test between two users connected at the same time. Safari was driven with
+`safaridriver` (WebDriver) on a Mac: 28 page loads (14 routes × 2 widths), no
+JavaScript error, no horizontal overflow, and the two `wss://` sockets (chat and
+notifications) stayed open in both directions. File upload (`multipart` + preview)
+and the signed download URLs were also verified under WebKit.
 
 Known browser-specific limitations and workarounds:
 
 - **Self-signed certificate** — each browser shows its own warning page on first visit
   (`NET::ERR_CERT_AUTHORITY_INVALID` in Chrome/Edge, `SEC_ERROR_UNKNOWN_ISSUER` in
-  Firefox). Accept it once; Firefox may also need the exception to open the WebSocket
-  (`wss://`) — reload the page after accepting.
+  Firefox, *« Cette connexion n'est pas privée »* in Safari). Accept it once; Firefox
+  may also need the exception to open the WebSocket (`wss://`) — reload the page after
+  accepting.
+- **Safari and the TLS certificate** — Safari (WebKit) is stricter than Chrome and
+  Firefox: since macOS 10.15 / Safari 13 it **requires** a `subjectAltName` (SAN)
+  extension and an `extendedKeyUsage` of `serverAuth`; a certificate that only
+  carries a `CN=localhost` is rejected outright, with no "visit anyway" option
+  (see [Apple's requirements](https://support.apple.com/en-us/103769)). The nginx
+  image therefore generates a compliant certificate
+  (`nginx/scripts/05-generate-san-certificate.sh`, SAN + EKU, 365 days). Even then
+  Safari still shows its *« Cette connexion n'est pas privée »* page on first visit
+  because the certificate is self-signed; the usual way through is
+  *Afficher les détails* → *visiter ce site web*. To skip that interstitial for good
+  on a Mac, trust the certificate once:
+
+  ```sh
+  docker compose exec -T nginx cat /etc/nginx/conf/server.crt > /tmp/localhost.crt
+  security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db /tmp/localhost.crt
+  ```
+
+  This is a per-machine setting (the interstitial is harmless — trusting the
+  certificate only removes the warning). It is reversible with
+  `security remove-trusted-cert -d /tmp/localhost.crt`.
+- **Safari automation** — to drive Safari with WebDriver (`safaridriver`), enable
+  *Safari > Settings > Developer > Allow remote automation* once; `safaridriver`
+  has no equivalent of Chrome's "ignore certificate errors", so the certificate
+  must actually be trusted (see above).
 - **No polyfills needed** — Angular 21 targets the latest browser versions and the app
   only uses standard APIs (WebSocket, fetch, `URL.createObjectURL`, CSS grid/flex),
   so no `polyfills.ts` is required.
@@ -616,6 +647,8 @@ Known browser-specific limitations and workarounds:
   generated during deployment and frozen.
 - The site is served with a self-signed TLS certificate on `localhost` (acceptable for
   local development; in production, use a certificate from a trusted CA like Let's Encrypt).
+  The certificate includes a `subjectAltName` and a `serverAuth` EKU, as required by
+  Safari/WebKit (see [Browser Support](#browser-support)).
 - Mail handling : confirmation emails are not used (Mailpit catch-all inside the stack)
   to send emails or to confirm / recover passwords / user creation.
 - Performance: The hot-reload development setup may impact responsiveness during heavy usage.
