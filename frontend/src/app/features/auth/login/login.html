@@ -8,12 +8,8 @@
   <div class="flex flex-col gap-5 rounded-card border border-line bg-surface p-6">
     <form class="flex flex-col gap-4" (submit)="onSubmit($event)">
       <ui-field [label]="'AUTH.LOGIN.IDENTIFIER_LABEL' | translate" for="username">
-        id="username"
-        type="text"
-        autocomplete="username"
-        [formField]="loginForm.username"
-        [placeholder]="'AUTH.LOGIN.IDENTIFIER_PLACEHOLDER' | translate"
-        />
+        <input id="username" type="text" autocomplete="username" [formField]="loginForm.username"
+          [placeholder]="'AUTH.LOGIN.IDENTIFIER_PLACEHOLDER' | translate" />
       </ui-field>
 
       <ui-field [label]="'AUTH.LOGIN.PASSWORD_LABEL' | translate" for="password">
