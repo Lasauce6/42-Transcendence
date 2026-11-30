@@ -3,6 +3,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ChatService } from './chat';
 import { environment } from '@env/environment';
+import { Channel } from '@core/models/chat.model';
 
 describe('ChatService', () => {
   let service: ChatService;
@@ -94,6 +95,53 @@ describe('ChatService', () => {
     expect((body.get('file') as File).name).toBe('photo.png');
     expect(body.get('content')).toBe('regarde');
     upload.flush({});
+  });
+
+  // Fabrique un channel de groupe avec les membres donnés, le place dans le service.
+  function groupWithMembers(...members: { id: string; username: string }[]): Channel {
+    const channel: Channel = {
+      id: 'c1',
+      name: 'projet',
+      type: 'GROUP',
+      created_by: 'u1',
+      created_at: '2026-01-01T00:00:00Z',
+      members,
+    };
+    service.loadChannels().subscribe();
+    http.expectOne('/api/channels/').flush([channel]);
+    return channel;
+  }
+
+  it('ajoute un membre reçu en direct dans la liste des membres', () => {
+    groupWithMembers({ id: 'u1', username: 'alice' });
+
+    service.applyMemberEvent('c1', { type: 'member_added', member: { id: 'u2', username: 'carol' } });
+
+    expect(service.channels()[0].members?.map((m) => m.username)).toEqual(['alice', 'carol']);
+  });
+
+  it('retire un membre reçu en direct de la liste des membres', () => {
+    groupWithMembers({ id: 'u1', username: 'alice' }, { id: 'u2', username: 'carol' });
+
+    service.applyMemberEvent('c1', { type: 'member_removed', member: { id: 'u2' } });
+
+    expect(service.channels()[0].members?.map((m) => m.username)).toEqual(['alice']);
+  });
+
+  it('retire un membre banni de la liste des membres', () => {
+    groupWithMembers({ id: 'u1', username: 'alice' }, { id: 'u2', username: 'carol' });
+
+    service.applyMemberEvent('c1', { type: 'member_banned', member: { id: 'u2' }, reason: 'spam' });
+
+    expect(service.channels()[0].members?.map((m) => m.username)).toEqual(['alice']);
+  });
+
+  it("ne touche pas aux autres channels qu'à celui de l'événement", () => {
+    groupWithMembers({ id: 'u1', username: 'alice' });
+
+    service.applyMemberEvent('autre', { type: 'member_added', member: { id: 'u2', username: 'carol' } });
+
+    expect(service.channels()[0].members?.map((m) => m.username)).toEqual(['alice']);
   });
 });
 

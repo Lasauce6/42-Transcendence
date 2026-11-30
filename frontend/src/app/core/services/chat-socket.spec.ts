@@ -132,4 +132,29 @@ describe('ChatSocket (messages reçus en direct)', () => {
     expect(socket.messages()[0].attachments).toEqual([]);
     expect(socket.messages()[1].is_deleted).toBe(false);
   });
+
+  it('affiche en direct un message supprimé par quelqu’un d’autre', () => {
+    socket.setHistory([fakeMessage('1'), fakeMessage('2')]);
+
+    receive({ type: 'message_deleted', id: '1' });
+
+    expect(socket.messages()[0].is_deleted).toBe(true);
+    expect(socket.messages()[0].attachments).toEqual([]);
+    expect(socket.messages()[1].is_deleted).toBe(false);
+  });
+
+  it('signale les changements de membres reçus du serveur', () => {
+    const seen: string[] = [];
+    socket.memberEvents.subscribe((e) => seen.push(e.type));
+
+    receive({
+      type: 'member_added',
+      member: { id: 'u2', username: 'carol', avatar: null },
+    });
+    receive({ type: 'member_removed', member: { id: 'u2' } });
+    receive({ type: 'member_banned', member: { id: 'u2' }, reason: 'spam' });
+
+    expect(seen).toEqual(['member_added', 'member_removed', 'member_banned']);
+    expect(socket.messages()).toEqual([]);
+  });
 });

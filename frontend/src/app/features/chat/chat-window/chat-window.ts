@@ -1,9 +1,9 @@
 import { Component, computed, DestroyRef, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpEventType } from '@angular/common/http';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { Channel, ChatMessage } from '@core/models/chat.model';
+import { Channel, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { ChatService } from '@core/services/chat';
 import { ChatSocket } from '@core/services/chat-socket';
 import { CurrentUser } from '@core/services/current-user';
@@ -23,6 +23,7 @@ export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 Mo
 })
 export class ChatWindow implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly service = inject(ChatService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
@@ -41,6 +42,8 @@ export class ChatWindow implements OnInit, OnDestroy {
     const c = this.channel();
     return c ? this.service.displayName(c) : '';
   });
+  // Membres de la conversation, tenus à jour par les événements reçus en direct.
+  readonly members = computed(() => this.channel()?.members ?? []);
 
   displayName(c: Channel): string {
     return this.service.displayName(c);
@@ -71,6 +74,33 @@ export class ChatWindow implements OnInit, OnDestroy {
       // setTimeout : on attend que le nouveau message soit affiché avant de scroller.
       setTimeout(() => this.scrollToBottom());
     });
+
+    // Modérations reçues en direct : on met à jour la liste des membres, et si on est
+    // soi-même retiré ou banni on quitte la conversation (le serveur ferme la socket).
+    this.socket.memberEvents.pipe(takeUntilDestroyed()).subscribe((event) => this.onMemberEvent(event));
+  }
+
+  // Applique un événement de modération : liste des membres, toast, et sortie si on est concerné.
+  private onMemberEvent(event: MemberEvent): void {
+    if (event.type === 'message_deleted') {
+      return;
+    }
+    const me = this.currentUser.profile()?.id;
+    const isMe = event.member.id === me;
+    const channelId = this.channelId();
+    // Le nom doit être lu avant de modifier la liste : un retrait ne porte que l'id.
+    const username =
+      'username' in event.member ? event.member.username : this.members().find((m) => m.id === event.member.id)?.username;
+
+    this.service.applyMemberEvent(channelId, event);
+
+    if (isMe) {
+      this.toast.info(`CHAT.EVENT.self_${event.type}`);
+      this.socket.close();
+      this.router.navigate(['/chat']);
+      return;
+    }
+    this.toast.info(`CHAT.EVENT.${event.type}`, { username: username ?? '' });
   }
 
   // Au chargement de la page, et à chaque changement de channel dans la liste :

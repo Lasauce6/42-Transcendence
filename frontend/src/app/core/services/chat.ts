@@ -2,7 +2,7 @@ import { HttpClient, HttpEvent } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { map, Observable, switchMap, tap, throwError } from 'rxjs';
 import { environment } from '@env/environment';
-import { Channel, ChannelMember, ChannelType, ChatMessage } from '@core/models/chat.model';
+import { Channel, ChannelMember, ChannelType, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { CurrentUser } from '@core/services/current-user';
 
 @Injectable({
@@ -53,6 +53,27 @@ export class ChatService {
           ? { ...c, last_message: { content, sender_username: senderUsername, created_at } }
           : c,
       ),
+    );
+  }
+
+  // Applique un changement de membre reçu en direct (ajout, retrait, bannissement)
+  // à la liste des membres du channel, pour que l'interface se mette à jour.
+  applyMemberEvent(channelId: string, event: MemberEvent): void {
+    if (event.type === 'message_deleted') {
+      return;
+    }
+    this._channels.update((list) =>
+      list.map((c) => {
+        if (c.id !== channelId) {
+          return c;
+        }
+        const members = c.members ?? [];
+        const updated =
+          event.type === 'member_added'
+            ? [...members.filter((m) => m.id !== event.member.id), event.member]
+            : members.filter((m) => m.id !== event.member.id);
+        return { ...c, members: updated };
+      }),
     );
   }
   // Récupère l'historique des messages d'une conversation.

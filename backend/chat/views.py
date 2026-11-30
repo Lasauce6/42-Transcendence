@@ -26,7 +26,12 @@ from .files import (
 )
 from .models import Attachment, Channel, Message, ChannelMember, ChannelBan
 from .serializers import AttachmentUploadSerializer, ChannelSerializer, MessageSerializer
-from .services import get_or_create_private_channel
+from .services import (
+    get_or_create_private_channel,
+    member_data,
+    notify_user,
+    send_channel_event,
+)
 
 
 class ChannelViewSet(viewsets.ModelViewSet):
@@ -117,6 +122,13 @@ class ChannelViewSet(viewsets.ModelViewSet):
                 {"message": "Cet utilisateur est déjà membre"},
                 status=status.HTTP_200_OK,
             )
+
+        # Préviens le channel en direct : tout le monde met à jour sa liste de membres.
+        send_channel_event(
+            channel.id,
+            {"type": "member_added", "member": member_data(member)},
+        )
+
         return Response(
             {"message": "Membre ajouté avec succès"},
             status=status.HTTP_201_CREATED,
@@ -156,6 +168,12 @@ class ChannelViewSet(viewsets.ModelViewSet):
             )
 
         log_action(request, "CHANNEL_KICK", target=channel, details={"user_id": user_id, "channel_name": channel.name})
+
+        # Préviens le channel en direct ; le retiré verra sa socket fermée par le consumer.
+        send_channel_event(
+            channel.id,
+            {"type": "member_removed", "member": {"id": str(user_id)}},
+        )
 
         return Response(
             {"message": "Membre retiré avec succès"},
@@ -300,6 +318,9 @@ class ChannelViewSet(viewsets.ModelViewSet):
             message.attachments.all().delete()
 
         log_action(request, "MESSAGE_DELETE", target=message, details={"channel_id": str(channel.id), "sender": message.sender.username})
+
+        # Préviens tout le channel en direct : les autres affichent le message comme supprimé.
+        send_channel_event(channel.id, {"type": "message_deleted", "id": str(message.id)})
         
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -337,6 +358,32 @@ class ChannelViewSet(viewsets.ModelViewSet):
         )
 
         log_action(request, "CHANNEL_BAN", target=channel, details={"user_id": user_id, "channel_name": channel.name, "reason": reason or "none"})
+
+        # Préviens le channel en direct ; le banni verra sa socket fermée par le consumer.
+        send_channel_event(
+            channel.id,
+            {
+                "type": "member_banned",
+                "member": {"id": str(user_id)},
+                "reason": ban.reason,
+            },
+        )
+        # Le banni est prévenu même s'il n'a pas la conversation ouverte.
+        banned_user = ban.user
+        notify_user(
+            banned_user,
+            Notification.Type.MESSAGE,
+            "Channel",
+            channel.id,
+            {
+                "action": "banned",
+                "from_id": str(request.user.id),
+                "from_username": request.user.username,
+                "channel_id": str(channel.id),
+                "channel_name": channel.name or str(channel.id),
+                "reason": ban.reason,
+            },
+        )
 
         return Response(
             {

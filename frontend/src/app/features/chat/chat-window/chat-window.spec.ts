@@ -2,10 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideTranslateService } from '@ngx-translate/core';
-import { ChatMessage } from '@core/models/chat.model';
+import { Subject } from 'rxjs';
+import { ChannelMember, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { ChatSocket } from '@core/services/chat-socket';
+import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
 import { ChatWindow, MAX_FILE_SIZE } from './chat-window';
 
@@ -16,8 +18,9 @@ const fakeSocket = {
   open: () => {},
   setHistory: () => {},
   send: () => true,
-  close: () => {},
+  close: vi.fn(),
   markDeleted: vi.fn(),
+  memberEvents: new Subject<MemberEvent>(),
 };
 
 describe('ChatWindow', () => {
@@ -162,5 +165,68 @@ describe('ChatWindow', () => {
 
   it("ne propose pas de supprimer le message d'un autre", () => {
     expect(component.canDelete({ id: 'm2', sender: 'quelqu-un', is_deleted: false } as ChatMessage)).toBe(false);
+  });
+
+  // Répond à la requête des channels lancée par ngOnInit avec un channel de groupe.
+  function loadGroup(members: ChannelMember[]): void {
+    component.channelId.set('c1');
+    http
+      .expectOne('/api/channels/')
+      .flush([{ id: 'c1', name: 'projet', type: 'GROUP', created_by: 'u1', created_at: '2026-01-01T00:00:00Z', members }]);
+  }
+
+  // Simule un événement de modération envoyé par le back sur la socket.
+  function receive(event: MemberEvent): void {
+    fakeSocket.memberEvents.next(event);
+  }
+
+  it('affiche les membres du channel et les met à jour quand un membre est ajouté', () => {
+    loadGroup([{ id: 'u1', username: 'alice' }]);
+
+    receive({ type: 'member_added', member: { id: 'u2', username: 'carol' } });
+
+    expect(component.members().map((m) => m.username)).toEqual(['alice', 'carol']);
+  });
+
+  it('retire de la liste un membre banni par quelqu’un d’autre', () => {
+    loadGroup([{ id: 'u1', username: 'alice' }, { id: 'u2', username: 'carol' }]);
+
+    receive({ type: 'member_banned', member: { id: 'u2' }, reason: 'spam' });
+
+    expect(component.members().map((m) => m.username)).toEqual(['alice']);
+  });
+
+  it('quitte la conversation quand on est soi-même retiré', () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate');
+    vi.spyOn(TestBed.inject(CurrentUser), 'profile').mockReturnValue({ id: 'u2' } as never);
+    loadGroup([{ id: 'u1', username: 'alice' }, { id: 'u2', username: 'bob' }]);
+
+    receive({ type: 'member_removed', member: { id: 'u2' } });
+
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
+    expect(fakeSocket.close).toHaveBeenCalled();
+  });
+
+  it('affiche un toast quand quelqu’un d’autre est banni', () => {
+    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
+    loadGroup([{ id: 'u1', username: 'alice' }, { id: 'u2', username: 'carol' }]);
+
+    receive({ type: 'member_banned', member: { id: 'u2' }, reason: 'spam' });
+
+    expect(info).toHaveBeenCalledWith(
+      'CHAT.EVENT.member_banned',
+      expect.objectContaining({ username: expect.any(String) }),
+    );
+  });
+
+  it('affiche le nom du membre retiré dans le toast', () => {
+    // L'événement de retrait ne porte que l'id : le nom doit venir de la liste, avant qu'on la modifie.
+    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
+    loadGroup([{ id: 'u1', username: 'alice' }, { id: 'u2', username: 'carol' }]);
+
+    receive({ type: 'member_removed', member: { id: 'u2' } });
+
+    expect(info).toHaveBeenCalledWith('CHAT.EVENT.member_removed', { username: 'carol' });
   });
 });

@@ -87,6 +87,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         )
 
+    # Relaye au navigateur un événement de modération (message supprimé, membre ajouté/retiré/banni).
+    # Si l'événement retire ou bannit l'utilisateur connecté, on ferme sa socket :
+    # il ne doit plus rien recevoir de ce channel.
+    async def chat_event(self, event):
+        data = event["data"]
+        await self.send(text_data=json.dumps(data))
+        if data.get("type") in ("member_removed", "member_banned") and data.get(
+            "member", {}
+        ).get("id") == str(self.user.id):
+            await self.close()
+
     @database_sync_to_async
     def _get_channel_and_verify_member(self):
         from chat.models import Channel, ChannelMember
