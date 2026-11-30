@@ -147,6 +147,13 @@
     "SECURITY": "Security",
     "SECURITY_TEXT": "Protect your account with two-factor authentication: a one-time code will be required every time you sign in.",
     "ENABLE_2FA": "Enable 2FA",
+    "API_KEYS": {
+      "TITLE": "API key",
+      "TEXT": "Generate a key to use the API with the X-API-Key header. It will only be shown once.",
+      "CREATE": "Generate a key",
+      "CREATED": "Copy your key now: it will never be shown again.",
+      "ERROR": "Could not generate the key. Please try again."
+    },
     "EDIT": {
       "INFO_TITLE": "Information",
       "USERNAME": "Username",
