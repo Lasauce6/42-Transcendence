@@ -247,3 +247,56 @@ class LoginThrottleTests(APITestCase):
             "password": "wrongpassword"
         }, format="json")
         self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_rate_limit_login_classique(self):
+        """Même limite sur /api/users/auth/login/, l'endpoint utilisé par le frontend.
+
+        Sans throttle, c'est la porte de sortie du brute-force : on pouvait essayer
+        des mots de passe à l'infini tant que /api/token/ était, lui, limité.
+        """
+        client = APIClient()
+        for _ in range(5):
+            response = client.post("/api/users/auth/login/", {
+                "username": self.user.username,
+                "password": "wrongpassword"
+            }, format="json")
+            self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        response = client.post("/api/users/auth/login/", {
+            "username": self.user.username,
+            "password": "wrongpassword"
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_login_classique_reussi_avant_la_limite(self):
+        """Le throttle ne bloque pas un utilisateur légitime : un bon mot de passe passe."""
+        clear_login_throttle()
+        response = APIClient().post("/api/users/auth/login/", {
+            "username": self.user.username,
+            "password": "Password123!"
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("access", response.data)
+
+    def test_throttle_pas_contournable_par_x_forwarded_for(self):
+        """Un client ne doit pas pouvoir fuir le throttle en forgeant X-Forwarded-For.
+
+        nginx concatène l'IP réelle du client à l'en-tête qu'il envoie
+        ($proxy_add_x_forwarded_for -> "ip_forgée_par_le_client, vraie_ip").
+        Si Django fait confiance à toute la valeur, chaque requête avec un
+        X-Forwarded-For différent repart à zéro et le brute-force est illimité.
+        NUM_PROXIES = 1 impose de ne lire que la dernière IP : celle ajoutée par
+        notre unique proxy, que le client ne contrôle pas.
+        """
+        real_ip = "203.0.113.7"
+        response = None
+        for i in range(6):
+            # Ce que nginx transmet réellement : la valeur forgée, puis la vraie IP.
+            forged = f"10.0.0.{i}, {real_ip}"
+            response = self.client.post("/api/users/auth/login/", {
+                "username": self.user.username,
+                "password": "wrongpassword"
+            }, format="json", HTTP_X_FORWARDED_FOR=forged)
+            if i < 5:
+                self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)

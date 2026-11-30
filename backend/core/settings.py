@@ -138,6 +138,10 @@ ATTACHMENT_MAX_SIZE = 10 * 1024 * 1024
 ATTACHMENT_URL_MAX_AGE = 60 * 60
 
 REST_FRAMEWORK = {
+    # nginx est l'unique reverse proxy devant Django : on ne lit donc que l'IP
+    # qu'il ajoute dans X-Forwarded-For. Sans ça, un client forge cet en-tête
+    # et fuit tous les throttles (nouvelle IP = compteur à zéro).
+    "NUM_PROXIES": 1,
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "api.authentication.APIKeyAuthentication",
         "rest_framework_simplejwt.authentication.JWTAuthentication",
