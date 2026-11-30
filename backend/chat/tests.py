@@ -11,6 +11,7 @@ import asyncio
 import json
 
 from channels.db import database_sync_to_async
+from users.tests import clear_login_throttle
 
 User = get_user_model()
 
@@ -24,12 +25,28 @@ class ChatTests(APITestCase):
         )
 
     def test_obtain_jwt_token(self):
+        # Le throttle login (5/min) est partagé via Redis avec les autres tests.
+        clear_login_throttle()
         url = reverse("token_obtain_pair")
         response = self.client.post(
             url, {"username": self.username, "password": self.password}, format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("access", response.data)
+
+
+class WebSocketConnectTests(TransactionTestCase):
+    """Tests async des websockets.
+
+    TransactionTestCase : un test async qui touche la base via database_sync_to_async
+    ne peut pas partager la transaction ouverte par setUp sous APITestCase, sinon la
+    connexion PostgreSQL est fermée et les tests suivants échouent ("connection already closed").
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="testuser", password="password123"
+        )
 
     async def test_websocket_connect_success(self):
         refresh = RefreshToken.for_user(self.user)

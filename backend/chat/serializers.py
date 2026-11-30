@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 from .files import attachment_data, make_attachment_url
 from .models import Channel, Message
@@ -53,6 +55,12 @@ class ChannelSerializer(serializers.ModelSerializer):
         if _has_null_chars(value):
             raise serializers.ValidationError(
                 "Le nom contient des caractères nuls non autorisés."
+            )
+        # Défense en profondeur : Angular échappe les bindings, mais un nom de channel
+        # n'a aucune raison de contenir des chevrons (même règle que les usernames).
+        if re.search(r"[<>]", value):
+            raise serializers.ValidationError(
+                "Le nom contient des caractères non autorisés (<, >)."
             )
         return value
 
