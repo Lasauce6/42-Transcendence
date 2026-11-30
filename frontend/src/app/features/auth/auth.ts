@@ -17,11 +17,11 @@ export class AuthService {
   private readonly _token = signal<string | null>(null);
   private readonly _refreshToken = signal<string | null>(null);
   readonly token = this._token.asReadonly();
-  private readonly currentUser = inject(CurrentUser); // déjà présent
+  private readonly currentUser = inject(CurrentUser);
   private readonly _tempToken = signal<string | null>(null);
   readonly tempToken = this._tempToken.asReadonly();
 
-  private readonly storage = this.document.defaultView?.sessionStorage;
+  private readonly storage = this.document.defaultView?.localStorage;
 
   constructor() {
     const access = this.storage?.getItem('auth_access');
@@ -42,6 +42,34 @@ export class AuthService {
           },
         });
       });
+    }
+
+    // Un autre onglet a modifié les tokens (login, refresh ou logout).
+    this.document.defaultView?.addEventListener('storage', (event) => {
+      if (event.storageArea !== this.storage) return;
+      if (event.key !== null && event.key !== 'auth_access' && event.key !== 'auth_refresh') return;
+      this.syncFromStorage();
+    });
+  }
+  private syncFromStorage() {
+    const access = this.storage?.getItem('auth_access');
+    const refresh = this.storage?.getItem('auth_refresh');
+
+    if (access && refresh) {
+      const wasLoggedIn = this._isLoggedIn();
+      this._token.set(access);
+      this._refreshToken.set(refresh);
+      this._isLoggedIn.set(true);
+      if (!wasLoggedIn) {
+        this.currentUser.load().subscribe();
+      }
+      return;
+    }
+
+    if (this._isLoggedIn()) {
+      // Déconnexion faite dans un autre onglet
+      this.logout();
+      this.document.defaultView?.location.assign('/login');
     }
   }
 
