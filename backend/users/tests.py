@@ -8,6 +8,7 @@ from rest_framework.test import APIClient, APIRequestFactory, APITestCase
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from users.auth_views import ClassicLoginView
 from users.models import Friendship
 from users.views import ChangePasswordView, RegisterView, ThrottledTokenObtainPairView
 
@@ -18,8 +19,17 @@ def clear_login_throttle():
     """Remet à zéro le compteur du throttle login (5/min) pour l'IP du client de test.
 
     Le compteur vit dans le cache Redis, partagé avec l'application en cours d'exécution
-    et jamais réinitialisé entre deux tests : tout test qui se connecte sur /api/token/
-    doit l'appeler avant, sinon il reçoit un 429 hérité d'un test précédent.
+    et jamais réinitialisé entre deux tests : tout test qui se connecte sur une vue de
+    login doit l'appeler avant, sinon il reçoit un 429 hérité d'un test précédent.
+    """
+    # Les deux vues de login partagent le scope « login » : un seul compteur.
+    cache.delete(_login_throttle_key(ThrottledTokenObtainPairView))
+    cache.delete(_login_throttle_key(ClassicLoginView))
+
+
+def _login_throttle_key(view):
+    """Construit la clé Redis du compteur « login » pour l'IP du client de test.
+
     On fait construire la clé par DRF lui-même (requête anonyme, ident = IP 127.0.0.1)
     plutôt que de vider tout le cache, qui ne nous appartient pas.
     """
@@ -28,7 +38,7 @@ def clear_login_throttle():
     throttle = ScopedRateThrottle()
     throttle.scope = "login"
     throttle.rate = throttle.get_rate()
-    cache.delete(throttle.get_cache_key(request, view=ThrottledTokenObtainPairView))
+    return throttle.get_cache_key(request, view=view)
 
 
 class FriendshipListTests(APITestCase):
@@ -247,3 +257,79 @@ class LoginThrottleTests(APITestCase):
             "password": "wrongpassword"
         }, format="json")
         self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+
+class EmailLoginTests(APITestCase):
+    """Connexion par adresse email, sur les deux vues de login.
+
+    Le compteur « login » est remis à zéro avant et après chaque test, comme dans
+    LoginThrottleTests, pour ne contaminer ni les autres tests ni les exécutions
+    suivantes.
+    """
+
+    LOGIN_URLS = ("/api/token/", "/api/users/auth/login/")
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="alice", email="alice@example.test", password="Password123!"
+        )
+        clear_login_throttle()
+
+    def tearDown(self):
+        clear_login_throttle()
+
+    def test_login_par_email(self):
+        """Un identifiant contenant un @ est résolu comme email, sur les deux vues."""
+        for url in self.LOGIN_URLS:
+            with self.subTest(url=url):
+                clear_login_throttle()
+                response = self.client.post(url, {
+                    "username": "alice@example.test",
+                    "password": "Password123!",
+                }, format="json")
+                self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+                token = RefreshToken(response.data["refresh"])
+                self.assertEqual(token["user_id"], str(self.user.id))
+
+    def test_login_par_email_insensible_a_la_casse(self):
+        """La casse de l'email est ignorée."""
+        response = self.client.post("/api/users/auth/login/", {
+            "username": "ALICE@EXAMPLE.TEST",
+            "password": "Password123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    def test_login_par_email_avec_espaces(self):
+        """Les espaces autour de l'email sont ignorés."""
+        response = self.client.post("/api/users/auth/login/", {
+            "username": "  alice@example.test  ",
+            "password": "Password123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    def test_login_par_username_inchange(self):
+        """Le login par username continue de fonctionner."""
+        for url in self.LOGIN_URLS:
+            with self.subTest(url=url):
+                clear_login_throttle()
+                response = self.client.post(url, {
+                    "username": "alice",
+                    "password": "Password123!",
+                }, format="json")
+                self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    def test_login_email_mauvais_mot_de_passe(self):
+        """Un email existant avec un mauvais mot de passe est rejeté."""
+        response = self.client.post("/api/users/auth/login/", {
+            "username": "alice@example.test",
+            "password": "wrongpassword",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_login_email_inconnu(self):
+        """Un email sans compte est rejeté comme un identifiant inconnu."""
+        response = self.client.post("/api/users/auth/login/", {
+            "username": "nobody@example.test",
+            "password": "Password123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
