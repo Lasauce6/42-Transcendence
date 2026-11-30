@@ -9,6 +9,7 @@ import { ChannelMember, ChatMessage, MemberEvent } from '@core/models/chat.model
 import { ChatSocket } from '@core/services/chat-socket';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
+import { environment } from '@env/environment';
 import { ChatWindow, MAX_FILE_SIZE } from './chat-window';
 
 // Faux socket : mêmes fonctions que le vrai, mais sans connexion réseau.
@@ -174,6 +175,44 @@ describe('ChatWindow', () => {
       .expectOne('/api/channels/')
       .flush([{ id: 'c1', name: 'projet', type: 'GROUP', created_by: 'u1', created_at: '2026-01-01T00:00:00Z', members }]);
   }
+
+  // Charge le profil de l'utilisateur connecté (le back le renvoie à /users/me/).
+  function loadMe(id: string, role: 'ADMIN' | 'MODERATOR' | 'USER' = 'USER'): void {
+    const currentUser = TestBed.inject(CurrentUser);
+    currentUser.load().subscribe();
+    http.expectOne(`${environment.apiUrl}/users/me/`).flush({ id, username: 'me', email: 'me@test', role });
+  }
+
+  it("propose d'ajouter un membre quand on est admin du channel", () => {
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }]);
+
+    expect(component.canAddMember()).toBe(true);
+  });
+
+  it("ne propose pas d'ajouter un membre quand on est simple membre", () => {
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob', role: 'MEMBER' }]);
+
+    expect(component.canAddMember()).toBe(false);
+  });
+
+  it("propose d'ajouter un membre quand on est modérateur global, même simple membre du channel", () => {
+    loadMe('u2', 'MODERATOR');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob', role: 'MEMBER' }]);
+
+    expect(component.canAddMember()).toBe(true);
+  });
+
+  it("ne propose pas d'ajouter un membre dans une conversation privée, même admin", () => {
+    loadMe('u1');
+    component.channelId.set('c1');
+    http.expectOne('/api/channels/').flush([
+      { id: 'c1', name: null, type: 'PRIVATE', created_by: 'u1', created_at: '2026-01-01T00:00:00Z', members: [{ id: 'u1', username: 'alice', role: 'ADMIN' }] },
+    ]);
+
+    expect(component.canAddMember()).toBe(false);
+  });
 
   // Simule un événement de modération envoyé par le back sur la socket.
   function receive(event: MemberEvent): void {

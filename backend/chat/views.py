@@ -15,7 +15,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from api.models import Notification
 from users.models import Friendship
-from users.permissions import Is2FADone
+from users.permissions import Is2FADone, IsChannelAdmin
 
 from .files import (
     PREVIEW_TYPES,
@@ -44,6 +44,19 @@ class ChannelViewSet(viewsets.ModelViewSet):
             .distinct()
             .prefetch_related('members__user')
         )
+
+    def get_permissions(self):
+        # Modifier ou supprimer un salon n'incombe qu'à son admin : sans ce filtre,
+        # n'importe quel membre pourrait renommer ou détruire le salon d'autrui.
+        # Vérification au niveau objet (le salon doit déjà être résolu par get_object).
+        if self.action in ("update", "partial_update", "destroy"):
+            return [permissions.IsAuthenticated(), Is2FADone(), IsChannelAdmin()]
+        return super().get_permissions()
+
+    def perform_update(self, serializer):
+        # Le type d'un salon ne change pas après création : un GROUP devenu PRIVATE
+        # contournerait la règle « une conversation privée reste à deux ».
+        serializer.save(type=serializer.instance.type)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -103,6 +116,11 @@ class ChannelViewSet(viewsets.ModelViewSet):
             return Response(
                 {"error": "Impossible d'ajouter un membre à une conversation privée."},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not self._can_moderate(channel, request.user):
+            return Response(
+                {"error": "Vous n'avez pas les droits pour ajouter un membre."},
+                status=status.HTTP_403_FORBIDDEN,
             )
         user_id = request.data.get("user_id")
         if not user_id:

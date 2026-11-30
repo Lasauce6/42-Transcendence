@@ -19,6 +19,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from users.models import Friendship
 from chat.services import get_or_create_private_channel
 
+from .jwt_utils import issue_tokens
 from .permissions import Is2FADone, IsSelfOrAdmin
 from .permissions import IsSelfOrAdmin, IsAdmin
 from .serializers import (
@@ -33,7 +34,7 @@ User = get_user_model()
 
 
 class AvatarUploadView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, Is2FADone]
     parser_classes = [MultiPartParser, FormParser]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "avatar_upload"
@@ -67,7 +68,7 @@ class AvatarUploadView(APIView):
         )
 
 class AvatarDeleteView(APIView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.IsAuthenticated, Is2FADone]
 
     def delete(self, request):
         user = request.user
@@ -130,11 +131,18 @@ class UserViewSet(
     permission_classes = [permissions.IsAuthenticated, Is2FADone]
 
     def get_permissions(self):
+        # get_permissions() remplace entièrement permission_classes : les décorateurs
+        # @action(permission_classes=[IsAdmin]) ne sont jamais lus. Les rôles sont donc
+        # décidés ici, sans quoi promote/demote tomberaient dans IsAuthenticated.
+        # Is2FADone partout : un JWT temporaire (two_fa_pending) ne doit rien pouvoir
+        # faire tant que la 2FA n'est pas validée.
+        if self.action in ("promote", "demote"):
+            return [IsAdmin(), Is2FADone()]
         if self.action == "destroy":
-            return [permissions.IsAdminUser()]
+            return [permissions.IsAdminUser(), Is2FADone()]
         if self.action in ("update", "partial_update"):
-            return [permissions.IsAuthenticated(), IsSelfOrAdmin()]
-        return [permissions.IsAuthenticated()]
+            return [permissions.IsAuthenticated(), Is2FADone(), IsSelfOrAdmin()]
+        return [permissions.IsAuthenticated(), Is2FADone()]
 
     def get_queryset(self):
         if self.request.user.is_staff:
@@ -359,3 +367,11 @@ class LogoutView(APIView):
 class ThrottledTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
+
+    def post(self, request, *args, **kwargs):
+        # SimpleJWT émet un JWT complet sans se soucier de la 2FA : on passe par
+        # issue_tokens pour qu'un compte 2FA reçoive un JWT two_fa_pending, exactement
+        # comme sur /users/auth/login/. Sans cela ce endpoint contourne la 2FA.
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(issue_tokens(serializer.user, two_fa_pending=serializer.user.has_2fa()))

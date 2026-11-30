@@ -24,6 +24,9 @@ class ChannelMemberUserSerializer(serializers.Serializer):
     id = serializers.UUIDField(source='user.id', read_only=True)
     username = serializers.CharField(source='user.username', read_only=True)
     avatar = serializers.ImageField(source='user.avatar', read_only=True)
+    # Rôle dans le channel (ADMIN / MEMBER) : permet au front de ne proposer
+    # l'ajout de membre qu'aux admins du channel.
+    role = serializers.CharField(read_only=True)
 
 
 class ChannelSerializer(serializers.ModelSerializer):
@@ -113,17 +116,22 @@ class AttachmentUploadSerializer(serializers.Serializer):
     def validate_content(self, value):
         if value is None:
             return value
-        value = value.strip()
-        if len(value) > MAX_MESSAGE_LENGTH:
-            raise serializers.ValidationError(
-                f"Le contenu ne doit pas dépasser {MAX_MESSAGE_LENGTH} caractères."
-            )
-        if _has_control_chars(value):
-            raise serializers.ValidationError(
-                "Le contenu contient des caractères de contrôle non autorisés."
-            )
-        if _has_null_chars(value):
-            raise serializers.ValidationError(
-                "Le contenu contient des caractères nuls non autorisés."
-            )
-        return value
+        return validate_message_content(value)
+
+
+def validate_message_content(value):
+    """Valide le texte d'un message (API et WebSocket : mêmes règles)."""
+    value = value.strip()
+    if len(value) > MAX_MESSAGE_LENGTH:
+        raise serializers.ValidationError(
+            f"Le contenu ne doit pas dépasser {MAX_MESSAGE_LENGTH} caractères."
+        )
+    if _has_control_chars(value):
+        raise serializers.ValidationError(
+            "Le contenu contient des caractères de contrôle non autorisés."
+        )
+    if _has_null_chars(value):
+        raise serializers.ValidationError(
+            "Le contenu contient des caractères nuls non autorisés."
+        )
+    return value

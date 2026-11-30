@@ -162,6 +162,7 @@ REST_FRAMEWORK = {
         "avatar_upload": "10/hour",  # 10 uploads d'avatar par heure
         "channel_create": "10/hour",  # 10 créations de channel par heure
         "friendship_create": "20/hour",  # 20 demandes d'ami par heure
+        "two_fa_verify": "5/min",  # 5 codes 2FA par minute (anti brute-force)
     },
 }
 

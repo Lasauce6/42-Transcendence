@@ -69,8 +69,8 @@
       }
     </header>
 
-    <!-- Une conversation privée reste à deux -->
-    @if (channel()?.type !== 'PRIVATE') {
+    <!-- Une conversation privée reste à deux ; l'ajout est réservé aux admins du channel -->
+    @if (canAddMember()) {
       <form class="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-3" (submit)="$event.preventDefault(); addMember()">
         <label for="member-input" class="sr-only">{{ 'CHAT.ADD_MEMBER_PLACEHOLDER' | translate }}</label>
         <input
