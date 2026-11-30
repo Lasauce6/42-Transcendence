@@ -130,6 +130,9 @@ FRONTEND_URL = "https://localhost:4443"
 
 AUTH_USER_MODEL = "users.User"
 
+# Login par username OU par email : le backend custom résout l'identifiant.
+AUTHENTICATION_BACKENDS = ["users.backends.EmailOrUsernameModelBackend"]
+
 MEDIA_URL = "/media/"
 
 MEDIA_ROOT = BASE_DIR / "media"
