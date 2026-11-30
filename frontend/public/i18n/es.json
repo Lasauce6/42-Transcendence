@@ -99,7 +99,9 @@
       "NO_ACCOUNT": "¿No tienes cuenta? Regístrate",
       "TITLE": "Bienvenido de nuevo",
       "SUBTITLE": "Inicia sesión para volver a tus conversaciones y amigos.",
-      "USERNAME_PLACEHOLDER": "Tu nombre de usuario"
+      "USERNAME_PLACEHOLDER": "Tu nombre de usuario",
+      "IDENTIFIER_LABEL": "Nombre de usuario o email",
+      "IDENTIFIER_PLACEHOLDER": "usuario o tu@email.com"
     },
     "REGISTER": {
       "USERNAME_LABEL": "Nombre de usuario",
@@ -342,7 +344,7 @@
           "items": [
             "No usamos cookies publicitarias ni herramientas de seguimiento.",
             "Tu idioma preferido se guarda en tu navegador para aplicarse en tu próxima visita.",
-            "Tus tokens de sesión se guardan en memoria durante tu visita y se borran al cerrar sesión."
+            "Tus tokens de sesión se guardan en tu navegador para que sigas conectado de una pestaña a otra, y se borran al cerrar sesión."
           ]
         },
         {

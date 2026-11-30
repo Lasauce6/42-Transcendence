@@ -99,7 +99,9 @@
       "NO_ACCOUNT": "Pas de compte ? S'inscrire",
       "TITLE": "Bon retour",
       "SUBTITLE": "Connecte-toi pour retrouver tes conversations et tes amis.",
-      "USERNAME_PLACEHOLDER": "Ton nom d'utilisateur"
+      "USERNAME_PLACEHOLDER": "Ton nom d'utilisateur",
+      "IDENTIFIER_LABEL": "Nom d'utilisateur ou email",
+      "IDENTIFIER_PLACEHOLDER": "pseudo ou ton@email.com"
     },
     "REGISTER": {
       "USERNAME_LABEL": "Nom d'utilisateur",
@@ -342,7 +344,7 @@
           "items": [
             "Nous n'utilisons aucun cookie publicitaire ni outil de suivi.",
             "Ta langue préférée est enregistrée dans ton navigateur pour s'appliquer à ta prochaine visite.",
-            "Tes jetons de connexion sont gardés en mémoire le temps de ta visite, et effacés quand tu te déconnectes."
+            "Tes jetons de connexion sont enregistrés dans ton navigateur pour que tu restes connecté d'un onglet à l'autre, et effacés quand tu te déconnectes."
           ]
         },
         {
