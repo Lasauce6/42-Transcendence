@@ -603,30 +603,6 @@ Known browser-specific limitations and workarounds:
   Firefox, *« Cette connexion n'est pas privée »* in Safari). Accept it once; Firefox
   may also need the exception to open the WebSocket (`wss://`) — reload the page after
   accepting.
-- **Safari and the TLS certificate** — Safari (WebKit) is stricter than Chrome and
-  Firefox: since macOS 10.15 / Safari 13 it **requires** a `subjectAltName` (SAN)
-  extension and an `extendedKeyUsage` of `serverAuth`; a certificate that only
-  carries a `CN=localhost` is rejected outright, with no "visit anyway" option
-  (see [Apple's requirements](https://support.apple.com/en-us/103769)). The nginx
-  image therefore generates a compliant certificate
-  (`nginx/scripts/05-generate-san-certificate.sh`, SAN + EKU, 365 days). Even then
-  Safari still shows its *« Cette connexion n'est pas privée »* page on first visit
-  because the certificate is self-signed; the usual way through is
-  *Afficher les détails* → *visiter ce site web*. To skip that interstitial for good
-  on a Mac, trust the certificate once:
-
-  ```sh
-  docker compose exec -T nginx cat /etc/nginx/conf/server.crt > /tmp/localhost.crt
-  security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db /tmp/localhost.crt
-  ```
-
-  This is a per-machine setting (the interstitial is harmless — trusting the
-  certificate only removes the warning). It is reversible with
-  `security remove-trusted-cert -d /tmp/localhost.crt`.
-- **Safari automation** — to drive Safari with WebDriver (`safaridriver`), enable
-  *Safari > Settings > Developer > Allow remote automation* once; `safaridriver`
-  has no equivalent of Chrome's "ignore certificate errors", so the certificate
-  must actually be trusted (see above).
 - **No polyfills needed** — Angular 21 targets the latest browser versions and the app
   only uses standard APIs (WebSocket, fetch, `URL.createObjectURL`, CSS grid/flex),
   so no `polyfills.ts` is required.
