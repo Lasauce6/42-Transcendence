@@ -8,6 +8,10 @@ ENV/
 env.bak/
 venv.bak/
 
+# Config npm personnelle (prefix etc.) : n'a rien à faire dans le dépôt,
+# elle casse npm dans le conteneur. À mettre dans ~/.npmrc.
+.npmrc
+
 # Python scrap
 # Byte-compiled / optimized / DLL files
 __pycache__/
