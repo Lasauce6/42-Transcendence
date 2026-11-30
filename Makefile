@@ -57,6 +57,7 @@ re: fclean
 	@make up --no-print-directory
 
 test: up
+	@./scripts/wait-ready.sh
 	@echo "------------ WAF-TEST -------------"
 	@make waf-test --no-print-directory
 	@echo "---------- BACKEND-TEST -----------"
