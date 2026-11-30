@@ -234,7 +234,8 @@
         "DEFAULT": "Nueva notificación de {{username}}."
       },
       "MESSAGE": {
-        "DEFAULT": "Nuevo mensaje de {{username}}."
+        "DEFAULT": "Nuevo mensaje de {{username}}.",
+        "BANNED": "Te han baneado del canal «{{channel}}»."
       }
     }
   },
@@ -271,6 +272,14 @@
     "DELETED": "Mensaje eliminado",
     "DELETE_MESSAGE": "Eliminar",
     "CONFIRM_DELETE_MESSAGE": "¿Eliminar este mensaje?",
+    "MEMBERS_TITLE": "Miembros",
+    "EVENT": {
+      "member_added": "{{username}} se ha unido al canal.",
+      "member_removed": "{{username}} ha sido expulsado del canal.",
+      "member_banned": "{{username}} ha sido baneado del canal.",
+      "self_member_removed": "Te han expulsado de este canal.",
+      "self_member_banned": "Te han baneado de este canal."
+    },
     "FILE_BAD_TYPE": "Formato no aceptado (jpg, png, gif, webp, pdf, txt, docx, xlsx).",
     "FILE_TOO_BIG": "Archivo demasiado grande (10 MB máximo)."
   },

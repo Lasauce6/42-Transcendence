@@ -44,3 +44,16 @@ export interface Attachment {
   size: number;
   url: string;
 }
+
+// Membre tel que décrit par le back dans un événement de modération
+// (backend/chat/services.py → member_data). Pour un ajout, le back envoie
+// toujours le nom et l'avatar ; pour un retrait ou un ban, seulement l'id.
+export type MemberEventMember = ChannelMember | { id: string };
+
+// Événement de modération envoyé par le back sur le websocket du channel
+// (backend/chat/views.py → send_channel_event).
+export type MemberEvent =
+  | { type: 'message_deleted'; id: string }
+  | { type: 'member_added'; member: ChannelMember }
+  | { type: 'member_removed'; member: { id: string } }
+  | { type: 'member_banned'; member: { id: string }; reason?: string };

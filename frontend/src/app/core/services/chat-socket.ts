@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
+import { Subject } from 'rxjs';
 import { environment } from '@env/environment';
-import { ChatMessage, Attachment } from '@core/models/chat.model';
+import { ChatMessage, Attachment, MemberEvent } from '@core/models/chat.model';
 import { ChatService } from '@core/services/chat';
 import { AuthService } from '@features/auth/auth';
 
@@ -15,6 +16,11 @@ interface WsMessage {
   attachments?: Attachment[];
 }
 
+// Dit si un message du websocket est un événement de modération et non un message de chat.
+function isMemberEvent(data: WsMessage | MemberEvent): data is MemberEvent {
+  return 'type' in data;
+}
+
 // Temps d'attente avant de retenter une connexion (en millisecondes).
 const RETRY_DELAY = 3000;
 
@@ -26,6 +32,8 @@ export class ChatSocket {
 
   readonly messages = signal<ChatMessage[]>([]);
   readonly connected = signal(false);
+  // Changements de membres reçus du serveur (ajout, retrait, bannissement).
+  readonly memberEvents = new Subject<MemberEvent>();
 
   private ws: WebSocket | null = null;
   private channelId = '';
@@ -107,8 +115,18 @@ export class ChatSocket {
     };
   }
 
-  // Transforme un message du websocket au format de l'appli et l'ajoute à la liste.
-  private receive(data: WsMessage): void {
+  // Transforme un message du websocket au format de l'appli et l'ajoute à la liste,
+  // ou applique un événement de modération (message supprimé, membre ajouté/retiré/banni).
+  private receive(data: WsMessage | MemberEvent): void {
+    if (isMemberEvent(data)) {
+      if (data.type === 'message_deleted') {
+        this.markDeleted(data.id);
+      } else {
+        this.memberEvents.next(data);
+      }
+      return;
+    }
+
     if (this.hasMessage(data.id)) {
       return;
     }
