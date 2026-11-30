@@ -28,12 +28,21 @@ class APIKeyAuthentication(authentication.BaseAuthentication):
         if not api_key.is_valid:
             raise exceptions.AuthenticationFailed("Clé API expirée ou désactivée.")
 
+        # Une clé ne survit pas à la désactivation de son propriétaire
+        # (même règle que ModelBackend.user_can_authenticate).
+        user = api_key.user
+        if not self.user_can_authenticate(user):
+            raise exceptions.AuthenticationFailed("Compte utilisateur désactivé.")
+
         # Met à jour last_used_at (une fois par heure max pour éviter le spam)
         now = timezone.now()
         if not api_key.last_used_at or (now - api_key.last_used_at).total_seconds() > 3600:
             APIKey.objects.filter(pk=api_key.pk).update(last_used_at=now)
 
-        return (api_key.user, api_key)
+        return (user, api_key)
+
+    def user_can_authenticate(self, user):
+        return user.is_active
 
     def authenticate_header(self, request):
         """

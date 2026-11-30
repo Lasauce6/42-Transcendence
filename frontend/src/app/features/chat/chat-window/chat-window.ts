@@ -45,6 +45,21 @@ export class ChatWindow implements OnInit, OnDestroy {
   // Membres de la conversation, tenus à jour par les événements reçus en direct.
   readonly members = computed(() => this.channel()?.members ?? []);
 
+  // Le back n'accepte l'ajout de membre que depuis un admin du channel ou un
+  // modérateur global : on ne propose le formulaire qu'à ces profils.
+  readonly canAddMember = computed(() => {
+    const channel = this.channel();
+    if (!channel || channel.type === 'PRIVATE') {
+      return false;
+    }
+    const role = this.currentUser.profile()?.role;
+    if (role === 'ADMIN' || role === 'MODERATOR') {
+      return true;
+    }
+    const me = this.currentUser.profile()?.id;
+    return (channel.members ?? []).some((m) => m.id === me && m.role === 'ADMIN');
+  });
+
   displayName(c: Channel): string {
     return this.service.displayName(c);
   }

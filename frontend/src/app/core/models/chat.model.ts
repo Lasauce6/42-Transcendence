@@ -4,6 +4,8 @@ export interface ChannelMember {
   id: string;
   username: string;
   avatar?: string | null;
+  // Rôle dans le channel ('ADMIN' | 'MEMBER') : seul un admin peut ajouter des membres.
+  role?: string;
 }
 
 export interface LastMessage {

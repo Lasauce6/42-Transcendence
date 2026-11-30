@@ -68,6 +68,136 @@ class WebSocketConnectTests(TransactionTestCase):
         await communicator.disconnect()
 
 
+class WebSocketTwoFaTests(TransactionTestCase):
+    """Un JWT temporaire (2FA non validée) ne doit ouvrir aucune socket."""
+
+    def setUp(self):
+        import pyotp
+
+        from chat.models import Channel, ChannelMember
+        from users.jwt_utils import issue_tokens
+
+        self.owner = User.objects.create_user(
+            username="owner", email="owner@example.test", password="password123"
+        )
+        # Bob a la 2FA active : son login renvoie d'abord un JWT two_fa_pending.
+        self.bob = User.objects.create_user(
+            username="bob", email="bob@example.test", password="password123"
+        )
+        self.bob.set_otp_secret(pyotp.random_base32())
+        self.bob.two_fa_enabled = True
+        self.bob.two_fa_verified = True
+        self.bob.save()
+        self.channel = Channel.objects.create(name="c", type="GROUP", created_by=self.owner)
+        ChannelMember.objects.create(channel=self.channel, user=self.owner, role="ADMIN")
+        ChannelMember.objects.create(channel=self.channel, user=self.bob)
+        self.pending_token = issue_tokens(self.bob, two_fa_pending=True)["access"]
+
+    async def _try_connect(self, path):
+        communicator = WebsocketCommunicator(application, path)
+        connected, _ = await communicator.connect()
+        if connected:
+            await communicator.disconnect()
+        return connected
+
+    async def test_jwt_pending_refuse_sur_le_chat(self):
+        connected = await self._try_connect(f"/ws/chat/{self.channel.id}/?token={self.pending_token}")
+        self.assertFalse(connected)
+
+    async def test_jwt_pending_refuse_sur_les_notifications(self):
+        connected = await self._try_connect(f"/ws/notifications/?token={self.pending_token}")
+        self.assertFalse(connected)
+
+    async def test_jwt_valide_accepte_sur_le_chat(self):
+        """Contrôle : le même utilisateur avec un JWT 2FA-validée se connecte."""
+        token = str(RefreshToken.for_user(self.bob).access_token)
+        connected = await self._try_connect(f"/ws/chat/{self.channel.id}/?token={token}")
+        self.assertTrue(connected)
+
+
+class WebSocketMessageValidationTests(TransactionTestCase):
+    """La WebSocket applique les mêmes règles que l'API sur le contenu des messages."""
+
+    def setUp(self):
+        from chat.models import Channel, ChannelMember
+
+        self.user = User.objects.create_user(
+            username="wsuser", email="wsuser@example.test", password="password123"
+        )
+        self.channel = Channel.objects.create(name="c", type="GROUP", created_by=self.user)
+        ChannelMember.objects.create(channel=self.channel, user=self.user, role="ADMIN")
+        self.token = str(RefreshToken.for_user(self.user).access_token)
+
+    async def _connect(self):
+        communicator = WebsocketCommunicator(
+            application, f"/ws/chat/{self.channel.id}/?token={self.token}"
+        )
+        connected, _ = await communicator.connect()
+        self.assertTrue(connected)
+        return communicator
+
+    async def _message_count(self):
+        from channels.db import database_sync_to_async
+        from chat.models import Message
+
+        # Laisser au consumer le temps de traiter la frame avant de compter :
+        # sans cela le compteur est lu avant la sauvegarde asynchrone.
+        await asyncio.sleep(0.5)
+        return await database_sync_to_async(Message.objects.filter(channel=self.channel).count)()
+
+    async def _send(self, communicator, payload):
+        """Envoie une frame en tolerants les fermetures de socket cote serveur."""
+        try:
+            await communicator.send_to(text_data=json.dumps(payload))
+        except Exception:
+            pass
+
+    async def test_message_trop_long_est_refuse(self):
+        from chat.serializers import MAX_MESSAGE_LENGTH
+
+        communicator = await self._connect()
+        await self._send(communicator, {"message": "x" * (MAX_MESSAGE_LENGTH + 1)})
+        self.assertEqual(await self._message_count(), 0)
+        await communicator.disconnect()
+
+    async def test_message_avec_caracteres_nuls_est_refuse(self):
+        communicator = await self._connect()
+        await self._send(communicator, {"message": "hello\x00world"})
+        self.assertEqual(await self._message_count(), 0)
+        await communicator.disconnect()
+
+    async def test_message_vide_n_est_pas_sauvegarde(self):
+        communicator = await self._connect()
+        await self._send(communicator, {"message": "   "})
+        self.assertEqual(await self._message_count(), 0)
+        await communicator.disconnect()
+
+    async def test_message_valide_est_sauvegarde(self):
+        """Contrôle : un message normal passe toujours."""
+        communicator = await self._connect()
+        await self._send(communicator, {"message": "bonjour"})
+        await communicator.receive_from()
+        self.assertEqual(await self._message_count(), 1)
+        await communicator.disconnect()
+
+    async def test_json_invalide_ne_ferme_pas_la_socket(self):
+        """Un JSON malformé ne doit pas planter le consumer ni fermer la socket."""
+        communicator = await self._connect()
+        await self._send(communicator, {"message": "bonjour"})
+        await communicator.receive_from()
+        # Frame malformée : le consumer doit l'ignorer sans lever d'exception.
+        try:
+            await communicator.send_to(text_data="pas du json")
+        except Exception:
+            pass
+        await asyncio.sleep(0.3)
+        # La socket est toujours utilisable : un message normal passe encore.
+        await self._send(communicator, {"message": "toujours la"})
+        await communicator.receive_from()
+        self.assertEqual(await self._message_count(), 2)
+        await communicator.disconnect()
+
+
 class ChannelEventsTests(TransactionTestCase):
     """Les modérations doivent être diffusées sur la socket du channel.
 
@@ -453,3 +583,219 @@ class ChatInputValidationTests(APITestCase):
             format="multipart",
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class AddMemberPermissionTests(APITestCase):
+    """Ajouter un membre est réservé aux admins du channel et aux modérateurs globaux."""
+
+    def setUp(self):
+        from chat.models import Channel, ChannelMember
+
+        self.alice = User.objects.create_user(
+            username="alice", email="alice@example.test", password="password123"
+        )
+        self.bob = User.objects.create_user(
+            username="bob", email="bob@example.test", password="password123"
+        )
+        self.carol = User.objects.create_user(
+            username="carol", email="carol@example.test", password="password123"
+        )
+        self.channel = Channel.objects.create(
+            name="le-channel", type="GROUP", created_by=self.alice
+        )
+        ChannelMember.objects.create(
+            channel=self.channel, user=self.alice, role="ADMIN"
+        )
+        ChannelMember.objects.create(channel=self.channel, user=self.bob)
+        self.client = APIClient()
+
+    def login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def url(self):
+        return f"/api/channels/{self.channel.id}/add-member/"
+
+    def _is_member(self, user):
+        from chat.models import ChannelMember
+
+        return ChannelMember.objects.filter(channel=self.channel, user=user).exists()
+
+    def test_membre_simple_ne_peut_pas_ajouter(self):
+        self.login(self.bob)
+        response = self.client.post(self.url(), {"user_id": str(self.carol.id)}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(self._is_member(self.carol))
+
+    def test_non_membre_ne_peut_pas_ajouter(self):
+        self.login(self.carol)
+        response = self.client.post(self.url(), {"user_id": str(self.carol.id)}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(self._is_member(self.carol))
+
+    def test_admin_du_channel_peut_ajouter(self):
+        self.login(self.alice)
+        response = self.client.post(self.url(), {"user_id": str(self.carol.id)}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(self._is_member(self.carol))
+
+    def test_moderateur_global_peut_ajouter(self):
+        self.bob.role = "MODERATOR"
+        self.bob.save()
+        self.login(self.bob)
+        response = self.client.post(self.url(), {"user_id": str(self.carol.id)}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_le_role_du_membre_est_expose_pour_masquer_le_formulaire(self):
+        """Le front doit pouvoir cacher le formulaire aux non-admins du channel."""
+        self.login(self.bob)
+        response = self.client.get("/api/channels/")
+        members = {m["id"]: m["role"] for m in response.data[0]["members"]}
+        self.assertEqual(members[str(self.alice.id)], "ADMIN")
+        self.assertEqual(members[str(self.bob.id)], "MEMBER")
+
+
+class ChannelOwnerTests(APITestCase):
+    """Le créateur d'un channel en est l'admin : il modère son salon, et lui seul
+    (hors modérateurs globaux) peut le modifier ou le supprimer."""
+
+    def setUp(self):
+        from chat.models import Channel, ChannelMember
+
+        self.owner = User.objects.create_user(
+            username="owner", email="owner@example.test", password="password123"
+        )
+        self.member = User.objects.create_user(
+            username="member", email="member@example.test", password="password123"
+        )
+        self.outsider = User.objects.create_user(
+            username="outsider", email="outsider@example.test", password="password123"
+        )
+        self.client = APIClient()
+        self.login(self.owner)
+        response = self.client.post(
+            "/api/channels/", {"name": "salon-owner", "type": "GROUP"}, format="json"
+        )
+        self.channel_id = response.data["id"]
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/add-member/",
+            {"user_id": str(self.member.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def _is_member(self, user):
+        from chat.models import ChannelMember
+
+        return ChannelMember.objects.filter(channel_id=self.channel_id, user=user).exists()
+
+    # --- Le créateur est admin de son salon ---
+
+    def test_le_createur_est_admin_de_son_channel(self):
+        from chat.models import ChannelMember
+
+        role = ChannelMember.objects.get(
+            channel_id=self.channel_id, user=self.owner
+        ).role
+        self.assertEqual(role, "ADMIN")
+
+    def test_le_createur_peut_retirer_un_membre(self):
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/remove-member/",
+            {"user_id": str(self.member.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(self._is_member(self.member))
+
+    def test_le_createur_peut_bannir_un_membre(self):
+        from chat.models import ChannelBan
+
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/ban-member/",
+            {"user_id": str(self.member.id), "reason": "spam"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=self.member).exists()
+        )
+
+    def test_le_createur_peut_debannir(self):
+        from chat.models import ChannelBan
+
+        ChannelBan.objects.create(channel_id=self.channel_id, user=self.member)
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/unban-member/",
+            {"user_id": str(self.member.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_le_createur_ne_peut_pas_supprimer_le_message_d_un_autre(self):
+        """Comportement actuel : la suppression des messages d'autrui est réservée aux
+        ADMIN / MODERATOR globaux, l'admin du channel n'en a pas le droit."""
+        from chat.models import Message
+
+        message = Message.objects.create(
+            channel_id=self.channel_id, sender=self.member, content="coucou"
+        )
+        response = self.client.delete(
+            f"/api/channels/{self.channel_id}/messages/{message.id}/"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    # --- Renommer / supprimer le salon : réservé à l'admin du salon ---
+
+    def test_le_createur_peut_renommer_son_channel(self):
+        response = self.client.patch(
+            f"/api/channels/{self.channel_id}/", {"name": "nouveau-nom"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_le_createur_peut_supprimer_son_channel(self):
+        from chat.models import Channel
+
+        response = self.client.delete(f"/api/channels/{self.channel_id}/")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Channel.objects.filter(pk=self.channel_id).exists())
+
+    def test_un_membre_simple_ne_peut_pas_renommer_le_channel(self):
+        from chat.models import Channel
+
+        self.login(self.member)
+        response = self.client.patch(
+            f"/api/channels/{self.channel_id}/", {"name": "pirate"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(Channel.objects.get(pk=self.channel_id).name, "salon-owner")
+
+    def test_un_membre_simple_ne_peut_pas_supprimer_le_channel(self):
+        from chat.models import Channel
+
+        self.login(self.member)
+        response = self.client.delete(f"/api/channels/{self.channel_id}/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(Channel.objects.filter(pk=self.channel_id).exists())
+
+    def test_le_type_du_channel_ne_change_pas(self):
+        """Un GROUP ne doit pas pouvoir devenir PRIVATE : cela contournerait la règle
+        « une conversation privée reste à deux »."""
+        from chat.models import Channel
+
+        response = self.client.patch(
+            f"/api/channels/{self.channel_id}/", {"type": "PRIVATE"}, format="json"
+        )
+        self.assertIn(response.status_code, (status.HTTP_200_OK, status.HTTP_400_BAD_REQUEST))
+        self.assertEqual(Channel.objects.get(pk=self.channel_id).type, "GROUP")
+
+    def test_un_non_membre_ne_peut_pas_renommer_le_channel(self):
+        self.login(self.outsider)
+        response = self.client.patch(
+            f"/api/channels/{self.channel_id}/", {"name": "pirate"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

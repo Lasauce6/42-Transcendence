@@ -14,6 +14,10 @@ User = get_user_model()
 def get_user_from_token(token_string):
     try:
         token = AccessToken(token_string)
+        # JWT temporaire émis avant la validation de la 2FA : il ne doit ouvrir
+        # aucune socket, exactement comme Is2FADone côté HTTP.
+        if token.get("two_fa_pending", False):
+            return AnonymousUser()
         user_id = token["user_id"]
         return User.objects.get(id=user_id)
     except (InvalidToken, TokenError, KeyError, User.DoesNotExist):

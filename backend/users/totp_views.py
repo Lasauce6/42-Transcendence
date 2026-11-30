@@ -8,6 +8,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.tokens import AccessToken
 
 
@@ -97,6 +98,9 @@ class TOTPDisableView(APIView):
 
 class TOTPLoginVerifyView(APIView):
     permission_classes = []  # token temporaire suffit
+    # Code à 6 chiffres : sans limite, il serait cassable par force brute.
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "two_fa_verify"
 
     def post(self, request):
         temp_token = request.data.get("temp_token")

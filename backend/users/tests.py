@@ -333,3 +333,291 @@ class EmailLoginTests(APITestCase):
             "password": "Password123!",
         }, format="json")
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_token_endpoint_respecte_la_2fa(self):
+        """/api/token/ doit émettre un JWT two_fa_pending pour un compte 2FA :
+        sans le claim, il délivrerait un JWT complet sans jamais demander le code."""
+        import pyotp
+
+        self.user.set_otp_secret(pyotp.random_base32())
+        self.user.two_fa_enabled = True
+        self.user.two_fa_verified = True
+        self.user.save()
+        clear_login_throttle()
+        response = self.client.post("/api/token/", {
+            "username": "alice", "password": "Password123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(response.data.get("two_fa_pending"))
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+        self.assertEqual(self.client.get("/api/channels/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            self.client.post("/api/api-keys/", {"name": "via token"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+    def test_token_endpoint_complet_sans_2fa(self):
+        """Contrôle : un compte sans 2FA reçoit un JWT utilisable sur /api/token/."""
+        clear_login_throttle()
+        response = self.client.post("/api/token/", {
+            "username": "alice", "password": "Password123!",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertFalse(response.data.get("two_fa_pending"))
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+        self.assertEqual(self.client.get("/api/channels/").status_code, status.HTTP_200_OK)
+
+
+class RolePromotionTests(APITestCase):
+    """promote / demote sont réservés au rôle ADMIN applicatif."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="admin_user", email="admin@example.test", password="password123",
+            role="ADMIN", is_staff=True,
+        )
+        self.modo = User.objects.create_user(
+            username="modo", email="modo@example.test", password="password123",
+            role="MODERATOR",
+        )
+        self.user = User.objects.create_user(
+            username="plain", email="plain@example.test", password="password123"
+        )
+        self.target = User.objects.create_user(
+            username="target", email="target@example.test", password="password123"
+        )
+
+    def _login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_user_simple_ne_peut_pas_promouvoir(self):
+        self._login(self.user)
+        response = self.client.post(
+            f"/api/users/{self.target.id}/promote/", {"role": "ADMIN"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.role, "USER")
+
+    def test_user_simple_ne_peut_pas_se_promouvoir_lui_meme(self):
+        self._login(self.user)
+        response = self.client.post(
+            f"/api/users/{self.user.id}/promote/", {"role": "ADMIN"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, "USER")
+        self.assertFalse(self.user.is_staff)
+
+    def test_moderator_ne_peut_pas_promouvoir(self):
+        self._login(self.modo)
+        response = self.client.post(
+            f"/api/users/{self.target.id}/promote/", {"role": "MODERATOR"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_moderator_ne_peut_pas_retrograder(self):
+        self._login(self.modo)
+        response = self.client.post(f"/api/users/{self.target.id}/demote/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_anonyme_ne_peut_pas_promouvoir(self):
+        response = self.client.post(
+            f"/api/users/{self.target.id}/promote/", {"role": "ADMIN"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_admin_peut_promouvoir(self):
+        self._login(self.admin)
+        response = self.client.post(
+            f"/api/users/{self.target.id}/promote/", {"role": "MODERATOR"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.target.refresh_from_db()
+        self.assertEqual(self.target.role, "MODERATOR")
+
+    def test_admin_peut_retrograder(self):
+        self._login(self.admin)
+        response = self.client.post(f"/api/users/{self.modo.id}/demote/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.modo.refresh_from_db()
+        self.assertEqual(self.modo.role, "USER")
+        self.assertFalse(self.modo.is_staff)
+
+
+class TwoFaPendingTokenTests(APITestCase):
+    """Un JWT temporaire (two_fa_pending) ne doit servir qu'à valider la 2FA :
+    il n'a accès à aucune ressource tant que le code n'est pas vérifié."""
+
+    def setUp(self):
+        import pyotp
+
+        from users.jwt_utils import issue_tokens
+
+        self.user = User.objects.create_user(
+            username="pendinguser", email="pending@example.test", password="password123"
+        )
+        self.user.set_otp_secret(pyotp.random_base32())
+        self.user.two_fa_enabled = True
+        self.user.two_fa_verified = True
+        self.user.save()
+        self.pending = issue_tokens(self.user, two_fa_pending=True)["access"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.pending}")
+
+    def test_ne_peut_pas_lire_les_users(self):
+        for url in ("/api/users/", "/api/users/me/"):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_ne_peut_pas_modifier_son_profil(self):
+        response = self.client.patch("/api/users/me/", {"bio": "sans 2fa"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_ne_peut_pas_supprimer_son_avatar(self):
+        response = self.client.delete("/api/users/me/avatar/")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_ne_peut_pas_uploader_d_avatar(self):
+        from io import BytesIO
+
+        avatar = BytesIO(b"fake")
+        avatar.name = "avatar.png"
+        response = self.client.post("/api/upload/avatar/", {"avatar": avatar}, format="multipart")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_ne_peut_pas_changer_son_mot_de_passe(self):
+        response = self.client.post(
+            "/api/users/change_password/",
+            {"old_password": "password123", "new_password": "AutrePassw0rd!42"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_peut_verifier_son_code_2fa(self):
+        """Contrôle : la seule chose autorisée avec ce token reste la validation du code."""
+        import pyotp
+
+        code = pyotp.TOTP(self.user.get_otp_secret()).now()
+        self.client.credentials()
+        response = self.client.post(
+            "/api/users/auth/2fa/verify/",
+            {"temp_token": self.pending, "code": code},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class FriendshipIntegrityTests(APITestCase):
+    """Une demande d'amitié lie deux personnes fixes : ni le demandeur ni le
+    destinataire ne peuvent réécrire l'autre partie après création."""
+
+    def setUp(self):
+        self.alice = User.objects.create_user(
+            username="falice", email="falice@example.test", password="password123"
+        )
+        self.bob = User.objects.create_user(
+            username="fbob", email="fbob@example.test", password="password123"
+        )
+        self.carol = User.objects.create_user(
+            username="fcarol", email="fcarol@example.test", password="password123"
+        )
+        self.friendship = Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.PENDING
+        )
+
+    def _login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_le_demandeur_ne_peut_pas_changer_le_destinataire(self):
+        self._login(self.alice)
+        response = self.client.patch(
+            f"/api/friendships/{self.friendship.id}/",
+            {"addressee": str(self.carol.id)},
+            format="json",
+        )
+        self.friendship.refresh_from_db()
+        self.assertEqual(self.friendship.addressee, self.bob)
+
+    def test_le_destinataire_ne_peut_pas_changer_le_demandeur(self):
+        self._login(self.bob)
+        response = self.client.patch(
+            f"/api/friendships/{self.friendship.id}/",
+            {"requester": str(self.carol.id)},
+            format="json",
+        )
+        self.friendship.refresh_from_db()
+        self.assertEqual(self.friendship.requester, self.alice)
+
+    def test_le_demandeur_ne_peut_pas_forger_le_statut(self):
+        """Accepter sans l'accord de l'autre : le statut ne passe que par accept/."""
+        self._login(self.alice)
+        response = self.client.patch(
+            f"/api/friendships/{self.friendship.id}/",
+            {"status": "ACCEPTED"},
+            format="json",
+        )
+        self.friendship.refresh_from_db()
+        self.assertEqual(self.friendship.status, Friendship.Status.PENDING)
+
+
+class TwoFaThrottleTests(APITestCase):
+    """Le code TOTP à 6 chiffres doit être protégé contre le brute-force."""
+
+    def setUp(self):
+        import pyotp
+
+        from users.jwt_utils import issue_tokens
+
+        self.secret = pyotp.random_base32()
+        self.user = User.objects.create_user(
+            username="totpuser", email="totp@example.test", password="password123"
+        )
+        self.user.set_otp_secret(self.secret)
+        self.user.two_fa_enabled = True
+        self.user.two_fa_verified = True
+        self.user.save()
+        self.pending = issue_tokens(self.user, two_fa_pending=True)["access"]
+        self._clear_throttle()
+
+    def tearDown(self):
+        self._clear_throttle()
+
+    def _clear_throttle(self):
+        from users.totp_views import TOTPLoginVerifyView
+
+        request = APIRequestFactory().post("/api/users/auth/2fa/verify/")
+        request.user = AnonymousUser()
+        throttle = ScopedRateThrottle()
+        throttle.scope = "two_fa_verify"
+        if throttle.scope not in throttle.THROTTLE_RATES:
+            return  # scope pas encore défini : rien à nettoyer
+        throttle.rate = throttle.get_rate()
+        cache.delete(throttle.get_cache_key(request, view=TOTPLoginVerifyView))
+
+    def _verify(self, code):
+        return self.client.post(
+            "/api/users/auth/2fa/verify/",
+            {"temp_token": self.pending, "code": code},
+            format="json",
+        )
+
+    def test_2fa_verify_est_limite(self):
+        statuses = []
+        for i in range(8):
+            response = self._verify(f"{i:06d}")
+            statuses.append(response.status_code)
+            if response.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+                break
+        self.assertIn(status.HTTP_429_TOO_MANY_REQUESTS, statuses)
+
+    def test_un_bon_code_passe_avant_la_limite(self):
+        """Contrôle : la limite ne doit pas bloquer un utilisateur légitime."""
+        import pyotp
+
+        code = pyotp.TOTP(self.secret).now()
+        response = self._verify(code)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("access", response.data)

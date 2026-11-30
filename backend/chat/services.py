@@ -39,6 +39,7 @@ def member_data(member):
         "id": str(user.id),
         "username": user.username,
         "avatar": user.avatar.url if user.avatar else None,
+        "role": member.role,
     }
 
 

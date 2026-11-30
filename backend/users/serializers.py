@@ -250,6 +250,15 @@ class FriendshipSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ('requester', 'status', 'created_at', 'updated_at')
 
+    def validate_addressee(self, value):
+        # En mise à jour, la relation lie déjà deux personnes : on ne peut pas la
+        # rediriger vers un tiers. En création, l'addressee est le paramètre attendu.
+        if self.instance is not None and value != self.instance.addressee:
+            raise serializers.ValidationError(
+                "Le destinataire d'une demande ne peut pas être modifié."
+            )
+        return value
+
     def validate(self, data):
         request = self.context.get('request')
         if request is None:

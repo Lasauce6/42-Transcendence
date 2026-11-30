@@ -2,8 +2,10 @@ import json
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
+from rest_framework.exceptions import ValidationError
 
 from .files import make_attachment_url
+from .serializers import validate_message_content
 
 
 class ChatConsumer(AsyncWebsocketConsumer):
@@ -39,10 +41,17 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 self.room_group_name, self.channel_name
             )
 
-    async def receive(self, text_data):
-        text_data_json = json.loads(text_data)
-        content = text_data_json.get("message") or text_data_json.get("content", "")
-        content = content.strip()
+    async def receive(self, text_data=None, bytes_data=None):
+        # Mêmes règles que l'API (longueur, caractères de contrôle, nuls) : sans
+        # elles la WS devient une porte dérobée qui contourne la validation HTTP.
+        try:
+            text_data_json = json.loads(text_data or "")
+            content = text_data_json.get("message") or text_data_json.get("content", "")
+            content = validate_message_content(content)
+        except (json.JSONDecodeError, AttributeError, TypeError, ValidationError):
+            # JSON invalide ou contenu refusé : on ignore la frame sans fermer la
+            # socket (un client ne doit pas pouvoir planter le consumer).
+            return
 
         if not content:
             return
