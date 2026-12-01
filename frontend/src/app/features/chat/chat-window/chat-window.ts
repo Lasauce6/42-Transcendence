@@ -6,9 +6,10 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Channel, ChannelMember, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { ChatService } from '@core/services/chat';
 import { ChatSocket } from '@core/services/chat-socket';
+import { ConfirmService } from '@core/services/confirm';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
-import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner } from '@shared/ui';
+import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner, formatFileSize } from '@shared/ui';
 
 // Mêmes règles que le back (backend/chat/files.py) : extensions acceptées et taille max.
 export const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.txt', '.docx', '.xlsx'];
@@ -28,6 +29,7 @@ export class ChatWindow implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
+  private readonly confirm = inject(ConfirmService);
   readonly socket = inject(ChatSocket);
   readonly currentUser = inject(CurrentUser);
 
@@ -246,8 +248,10 @@ export class ChatWindow implements OnInit, OnDestroy {
     return null;
   }
 
-  // Appelée quand l'utilisateur choisit un fichier : le vérifie puis l'envoie dans la conversation.
-  onFileSelected(event: Event): void {
+  // Appelée quand l'utilisateur choisit un fichier : le vérifie, puis demande
+  // confirmation avant l'envoi. Un fichier refusé montre son erreur tout de
+  // suite, sans modale : confirmer un envoi doomed serait une perte de temps.
+  async onFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) {
@@ -259,6 +263,17 @@ export class ChatWindow implements OnInit, OnDestroy {
     this.uploadError.set(false);
     this.fileError.set(this.validateFile(file));
     if (this.fileError()) {
+      return;
+    }
+
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_SEND_FILE', {
+        name: file.name,
+        size: formatFileSize(file.size),
+      }),
+      confirmLabel: this.translate.instant('CHAT.SEND_FILE'),
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -295,9 +310,14 @@ export class ChatWindow implements OnInit, OnDestroy {
     return this.isMine(m.sender) || role === 'ADMIN' || role === 'MODERATOR';
   }
 
-  // Supprime un message (et ses fichiers) après confirmation.
-  deleteMessage(m: ChatMessage): void {
-    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_DELETE_MESSAGE'))) {
+  // Supprime un message (et ses fichiers) après confirmation dans la modale.
+  async deleteMessage(m: ChatMessage): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_DELETE_MESSAGE'),
+      confirmLabel: this.translate.instant('CHAT.DELETE_MESSAGE'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     this.service.deleteMessage(this.channelId(), m.id).subscribe({
@@ -333,9 +353,14 @@ export class ChatWindow implements OnInit, OnDestroy {
     });
   }
 
-  // Retire (kick) un membre de la conversation, après confirmation.
-  kick(member: ChannelMember): void {
-    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_KICK', { username: member.username }))) {
+  // Retire (kick) un membre de la conversation, après confirmation dans la modale.
+  async kick(member: ChannelMember): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_KICK', { username: member.username }),
+      confirmLabel: this.translate.instant('CHAT.KICK'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     this.service.removeMember(this.channelId(), member.id).subscribe({
@@ -343,9 +368,14 @@ export class ChatWindow implements OnInit, OnDestroy {
     });
   }
 
-  // Bannit un membre de la conversation, après confirmation.
-  ban(member: ChannelMember): void {
-    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_BAN', { username: member.username }))) {
+  // Bannit un membre de la conversation, après confirmation dans la modale.
+  async ban(member: ChannelMember): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_BAN', { username: member.username }),
+      confirmLabel: this.translate.instant('CHAT.BAN'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     this.service.banMember(this.channelId(), member.id).subscribe({
@@ -355,9 +385,16 @@ export class ChatWindow implements OnInit, OnDestroy {
 
   // Quitte la conversation, après confirmation. Si le back refuse parce qu'on
   // est le dernier admin, ouvre le choix du successeur au lieu de partir.
-  leave(successorId?: string): void {
-    if (successorId === undefined && !window.confirm(this.translate.instant('CHAT.CONFIRM_LEAVE'))) {
-      return;
+  async leave(successorId?: string): Promise<void> {
+    // Le choix du successeur est déjà une décision explicite : pas de seconde modale.
+    if (successorId === undefined) {
+      const confirmed = await this.confirm.confirm({
+        title: this.translate.instant('CHAT.CONFIRM_LEAVE'),
+        confirmLabel: this.translate.instant('CHAT.LEAVE'),
+      });
+      if (!confirmed) {
+        return;
+      }
     }
     this.successorRequired.set(false);
     this.service.leave(this.channelId(), successorId).subscribe({
@@ -372,8 +409,8 @@ export class ChatWindow implements OnInit, OnDestroy {
   }
 
   // Le dernier admin a choisi qui lui succède : on part avec ce successeur.
-  chooseSuccessor(successorId: string): void {
-    this.leave(successorId);
+  async chooseSuccessor(successorId: string): Promise<void> {
+    await this.leave(successorId);
   }
 
   // Ferme la socket et revient à la liste des conversations.
@@ -382,9 +419,14 @@ export class ChatWindow implements OnInit, OnDestroy {
     this.router.navigate(['/chat']);
   }
 
-  // Supprime la conversation (réservé à son admin), après confirmation.
-  deleteChannel(): void {
-    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_DELETE_CHANNEL'))) {
+  // Supprime la conversation (réservé à son admin), après confirmation dans la modale.
+  async deleteChannel(): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_DELETE_CHANNEL'),
+      confirmLabel: this.translate.instant('CHAT.DELETE_CHANNEL'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     this.service.deleteChannel(this.channelId()).subscribe({

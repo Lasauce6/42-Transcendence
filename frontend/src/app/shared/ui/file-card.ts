@@ -1,6 +1,15 @@
 import { Component, computed, input } from '@angular/core';
 import { UiIcon } from './icon';
 
+// Taille lisible pour un fichier : « 900 o », « 340 Ko », « 1,2 Mo ».
+// Partagée entre la carte d'un fichier joint et la confirmation d'envoi, pour
+// que la taille affichée soit la même avant et après l'envoi.
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} o`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
+}
+
 @Component({
   selector: 'ui-file-card',
   imports: [UiIcon],
@@ -30,10 +39,5 @@ export class UiFileCard {
 
   readonly isImage = computed(() => this.contentType().startsWith('image/'));
   readonly extension = computed(() => (this.name().split('.').pop() ?? '').toUpperCase());
-  readonly readableSize = computed(() => {
-    const bytes = this.size();
-    if (bytes < 1024) return `${bytes} o`;
-    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;
-    return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
-  });
+  readonly readableSize = computed(() => formatFileSize(this.size()));
 }

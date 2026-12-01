@@ -7,6 +7,7 @@ import { LanguageSwitcher } from './shared/components/language-switcher/language
 import { CurrentUser } from '@core/services/current-user';
 import { AuthService } from '@features/auth/auth';
 import { Toast } from './shared/components/toast/toast';
+import { UiConfirmDialog } from '@shared/ui';
 import { NotificationBell } from '@features/notifications/notification-bell/notification-bell';
 import { NotificationService } from '@core/services/notification';
 import { NotificationSocket } from '@core/services/notification-socket';
@@ -14,7 +15,7 @@ import { FriendsService } from '@features/friends/friends.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslatePipe, LanguageSwitcher, Toast, NotificationBell],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslatePipe, LanguageSwitcher, Toast, NotificationBell, UiConfirmDialog],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })

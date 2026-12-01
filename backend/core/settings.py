@@ -74,6 +74,13 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "API REST + WebSocket pour le projet ft_transcendence",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # Swagger UI est servi en local (nginx : /static/) plutôt que depuis un CDN :
+    # la doc reste disponible hors ligne, la version est figée (5.36.0) et le
+    # thème ci-dessous s'appuie sur un balisage stable. Le template est
+    # surchargé pour reprendre le design system du site (templates/drf_spectacular).
+    "SWAGGER_UI_DIST": "/static/swagger-ui",
+    "SWAGGER_UI_STANDALONE_PRESET": "/static/swagger-ui/swagger-ui-standalone-preset.js",
+    "SWAGGER_UI_FAVICON_HREF": "/static/swagger-ui/favicon-32x32.png",
 }
 
 SITE_ID = 1
@@ -200,7 +207,8 @@ ROOT_URLCONF = "core.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        # Templates du projet : surcharge de swagger_ui.html (doc API au style du site)
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [

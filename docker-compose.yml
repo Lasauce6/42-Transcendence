@@ -107,6 +107,8 @@ services:
       - ./nginx/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
       - ./nginx/rules/RESPONSE-999-EXCLUSION-RULES-AFTER-CRS.conf:/etc/modsecurity.d/owasp-crs/rules/RESPONSE-999-EXCLUSION-RULES-AFTER-CRS.conf:ro
       - ./backend/media:/app/media:ro
+      # Assets statiques du backend : Swagger UI épinglé + thème de la doc API
+      - ./backend/static:/app/static:ro
     depends_on:
       - backend
       - frontend
