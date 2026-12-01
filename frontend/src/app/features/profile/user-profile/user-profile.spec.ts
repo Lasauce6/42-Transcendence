@@ -157,4 +157,50 @@ describe('UserProfile', () => {
     expect(component.loadError()).toBe('USER_PROFILE.UNAVAILABLE');
     expect(component.profile()).toBeNull();
   });
+
+  // --- Bloquer / débloquer ---
+
+  it('permet de bloquer un inconnu depuis son profil', () => {
+    open([]);
+    expect(component.relation()).toBe('none');
+
+    click('USER_PROFILE.BLOCK');
+    const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/friendships/block-user/');
+    expect(req.request.body).toEqual({ user_id: 'u2' });
+    req.flush(friendship(alice, bob, 'BLOCKED'));
+
+    expect(component.relation()).toBe('blocked');
+  });
+
+  it('permet de bloquer un ami, ce qui coupe l’amitié', () => {
+    open([friendship(alice, bob, 'ACCEPTED')]);
+    expect(component.relation()).toBe('friends');
+
+    click('USER_PROFILE.BLOCK');
+    http.expectOne('/api/friendships/block-user/').flush(friendship(alice, bob, 'BLOCKED'));
+
+    expect(component.relation()).toBe('blocked');
+  });
+
+  it('permet de débloquer quelqu’un que j’ai bloqué', () => {
+    open([friendship(alice, bob, 'BLOCKED')]);
+    expect(component.relation()).toBe('blocked');
+
+    click('USER_PROFILE.UNBLOCK');
+    http
+      .expectOne((r) => r.method === 'POST' && r.url === '/api/friendships/f1/unblock/')
+      .flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(component.relation()).toBe('none');
+  });
+
+  it('affiche « bloqué » mais permet aussi de débloquer quand c’est l’autre qui m’a bloqué', () => {
+    open([friendship(bob, alice, 'BLOCKED')]);
+    expect(component.relation()).toBe('blocked');
+
+    click('USER_PROFILE.UNBLOCK');
+    http.expectOne('/api/friendships/f1/unblock/').flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(component.relation()).toBe('none');
+  });
 });

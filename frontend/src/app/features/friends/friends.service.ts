@@ -64,6 +64,25 @@ export class FriendsService {
     return this.http.delete<void>(`${this.url}${id}/`).pipe(tap(() => this.drop(id)));
   }
 
+  // Bloque un utilisateur, même sans relation existante. Le back crée (ou
+  // réécrit avec le même id) la relation en BLOCKED avec moi comme requester,
+  // et coupe la conversation privée éventuelle.
+  block(userId: string) {
+    return this.http.post<Friendship>(`${this.url}block-user/`, { user_id: userId }).pipe(
+      tap((blocked) =>
+        this._friendships.update((list) => [
+          ...list.filter((f) => f.id !== blocked.id),
+          blocked,
+        ]),
+      ),
+    );
+  }
+
+  // Lève un blocage : le back supprime la relation (on ne redevient pas ami).
+  unblock(id: string) {
+    return this.http.post<void>(`${this.url}${id}/unblock/`, {}).pipe(tap(() => this.drop(id)));
+  }
+
   sendRequest(addresseeId: string) {
     return this.http
       .post<Friendship>(this.url, { addressee: addresseeId })

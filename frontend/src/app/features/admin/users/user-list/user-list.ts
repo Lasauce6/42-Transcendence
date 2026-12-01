@@ -31,6 +31,10 @@ export class UserList implements OnInit {
   // Id de l'admin connecté, pour ne pas afficher d'actions sur sa propre ligne
   readonly myId = computed(() => this.currentUser.profile()?.id ?? null);
 
+  // Un admin gère ses propres rôles : le sélecteur reste actif sur sa ligne.
+  // Le back garde le seul garde-fou (ne pas laisser le système sans admin).
+  readonly canChangeOwnRole = computed(() => this.currentUser.profile()?.role === 'ADMIN');
+
   // Recherche (nom ou email) et filtre par rôle ('' = tous les rôles)
   readonly search = signal('');
   readonly roleFilter = signal<UserRole | ''>('');

@@ -268,4 +268,206 @@ describe('ChatWindow', () => {
 
     expect(info).toHaveBeenCalledWith('CHAT.EVENT.member_removed', { username: 'carol' });
   });
+
+  // --- Modération : qui peut kick / ban, et sur qui ---
+
+  it("propose de kicker quand on est admin du channel", () => {
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    expect(component.canKick({ id: 'u2', username: 'bob' })).toBe(true);
+  });
+
+  it("propose de kicker quand on est modérateur global, même simple membre du channel", () => {
+    loadMe('u2', 'MODERATOR');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    // Un modérateur global ne peut pas retirer l'admin du channel...
+    expect(component.canKick({ id: 'u1', username: 'alice', role: 'ADMIN' })).toBe(false);
+    // ...mais peut retirer un simple membre.
+    expect(component.canKick({ id: 'u3', username: 'carol', role: 'MEMBER' })).toBe(true);
+  });
+
+  it("ne propose pas de kicker quand on est simple membre", () => {
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    expect(component.canKick({ id: 'u1', username: 'alice' })).toBe(false);
+  });
+
+  it("ne propose pas de kicker un admin du channel quand on est soi-même admin du channel", () => {
+    // Deux admins d'un même channel sont pairs : ni l'un ni l'autre n'a autorité sur l'autre.
+    loadMe('u1');
+    loadGroup([
+      { id: 'u1', username: 'alice', role: 'ADMIN' },
+      { id: 'u2', username: 'bob', role: 'ADMIN' },
+      { id: 'u3', username: 'carol' },
+    ]);
+
+    expect(component.canKick({ id: 'u2', username: 'bob', role: 'ADMIN' })).toBe(false);
+    expect(component.canKick({ id: 'u3', username: 'carol', role: 'MEMBER' })).toBe(true);
+  });
+
+  it("propose de kicker un admin du channel quand on est admin global", () => {
+    loadMe('u1', 'ADMIN');
+    loadGroup([
+      { id: 'u1', username: 'alice', role: 'ADMIN' },
+      { id: 'u2', username: 'bob', role: 'ADMIN' },
+    ]);
+
+    expect(component.canKick({ id: 'u2', username: 'bob', role: 'ADMIN' })).toBe(true);
+  });
+
+  it("ne propose pas de se kicker soi-même", () => {
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    expect(component.canKick({ id: 'u1', username: 'alice' })).toBe(false);
+  });
+
+  it("ne propose pas de kicker dans une conversation privée", () => {
+    // La liste des membres n'y est pas affichée : la modération non plus.
+    loadMe('u1');
+    component.channelId.set('c1');
+    http.expectOne('/api/channels/').flush([
+      { id: 'c1', name: null, type: 'PRIVATE', created_by: 'u1', created_at: '2026-01-01T00:00:00Z', members: [{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }] },
+    ]);
+
+    expect(component.canKick({ id: 'u2', username: 'bob' })).toBe(false);
+  });
+
+  it('kick un membre après confirmation', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
+    component.kick({ id: 'u2', username: 'bob' });
+
+    const req = http.expectOne((r) => r.url.endsWith('/remove-member/'));
+    expect(req.request.body).toEqual({ user_id: 'u2' });
+    req.flush({});
+  });
+
+  it("ne kick rien si l'utilisateur annule", () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    component.kick({ id: 'u2', username: 'bob' });
+
+    http.expectNone((r) => r.url.endsWith('/remove-member/'));
+  });
+
+  it('bannit un membre après confirmation', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    component.ban({ id: 'u2', username: 'bob' });
+
+    const req = http.expectOne((r) => r.url.endsWith('/ban-member/'));
+    expect(req.request.body).toEqual({ user_id: 'u2', reason: '' });
+    req.flush({});
+  });
+
+  // --- Quitter / supprimer le channel ---
+
+  it("propose de quitter le channel à tout membre, même simple", () => {
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    expect(component.canLeave()).toBe(true);
+  });
+
+  it("ne propose pas de quitter une conversation privée", () => {
+    loadMe('u1');
+    component.channelId.set('c1');
+    http.expectOne('/api/channels/').flush([
+      { id: 'c1', name: null, type: 'PRIVATE', created_by: 'u1', created_at: '2026-01-01T00:00:00Z', members: [{ id: 'u1', username: 'alice' }, { id: 'u2', username: 'bob' }] },
+    ]);
+
+    expect(component.canLeave()).toBe(false);
+  });
+
+  it('quitte le channel et revient à la liste', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    component.leave();
+
+    http
+      .expectOne((r) => r.url.endsWith('/leave/'))
+      .flush(null, { status: 204, statusText: 'No Content' });
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
+    expect(fakeSocket.close).toHaveBeenCalled();
+  });
+
+  it("demande un successeur quand le dernier admin quitte", () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    loadMe('u1');
+    loadGroup([
+      { id: 'u1', username: 'alice', role: 'ADMIN' },
+      { id: 'u2', username: 'bob' },
+      { id: 'u3', username: 'carol' },
+    ]);
+
+    component.leave();
+
+    http
+      .expectOne((r) => r.url.endsWith('/leave/'))
+      .flush({ successor_required: true }, { status: 400, statusText: 'Bad Request' });
+    expect(component.successorRequired()).toBe(true);
+    expect(component.successors().map((m) => m.username)).toEqual(['bob', 'carol']);
+  });
+
+  it('quitte en désignant le successeur choisi', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    component.chooseSuccessor('u2');
+
+    const req = http.expectOne((r) => r.url.endsWith('/leave/'));
+    expect(req.request.body).toEqual({ successor_id: 'u2' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
+  });
+
+  it("propose de supprimer le channel quand on est son admin", () => {
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }]);
+
+    expect(component.canDeleteChannel()).toBe(true);
+  });
+
+  it("ne propose pas de supprimer le channel à un modérateur global qui n'en est pas admin", () => {
+    loadMe('u2', 'MODERATOR');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    expect(component.canDeleteChannel()).toBe(false);
+  });
+
+  it('supprime le channel et revient à la liste', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }]);
+
+    component.deleteChannel();
+
+    http.expectOne((r) => r.method === 'DELETE' && r.url.endsWith('/channels/c1/')).flush(null, { status: 204, statusText: 'No Content' });
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
+    expect(fakeSocket.close).toHaveBeenCalled();
+  });
+
+  it('affiche le rôle admin dans la liste des membres', () => {
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob', role: 'MEMBER' }]);
+
+    expect(component.members().find((m) => m.username === 'alice')?.role).toBe('ADMIN');
+  });
+
+  it('met à jour le rôle quand un nouvel admin est nommé en direct', () => {
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    receive({ type: 'member_removed', member: { id: 'u1' }, new_admin: { id: 'u2', username: 'bob' } });
+
+    expect(component.members().map((m) => [m.username, m.role])).toEqual([['bob', 'ADMIN']]);
+  });
 });

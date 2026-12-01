@@ -1,6 +1,6 @@
-import { HttpClient, HttpEvent } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpEvent } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
-import { map, Observable, switchMap, tap, throwError } from 'rxjs';
+import { catchError, map, Observable, switchMap, tap, throwError } from 'rxjs';
 import { environment } from '@env/environment';
 import { Channel, ChannelMember, ChannelType, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { CurrentUser } from '@core/services/current-user';
@@ -72,7 +72,12 @@ export class ChatService {
           event.type === 'member_added'
             ? [...members.filter((m) => m.id !== event.member.id), event.member]
             : members.filter((m) => m.id !== event.member.id);
-        return { ...c, members: updated };
+        // Un admin qui part peut nommer un successeur : il devient admin du channel.
+        const withSuccessor =
+          event.type === 'member_removed' && event.new_admin
+            ? updated.map((m) => (m.id === event.new_admin!.id ? { ...m, role: 'ADMIN' } : m))
+            : updated;
+        return { ...c, members: withSuccessor };
       }),
     );
   }
@@ -96,6 +101,40 @@ export class ChatService {
   // Supprime un message (et ses fichiers) d'une conversation.
   deleteMessage(channelId: string, messageId: string): Observable<void> {
     return this.http.delete<void>(`${this.url}${channelId}/messages/${messageId}/`);
+  }
+
+  // Retire (kick) un membre d'une conversation.
+  removeMember(channelId: string, userId: string): Observable<unknown> {
+    return this.http.post(`${this.url}${channelId}/remove-member/`, { user_id: userId });
+  }
+
+  // Bannit un membre d'une conversation, avec une raison optionnelle.
+  banMember(channelId: string, userId: string, reason = ''): Observable<unknown> {
+    return this.http.post(`${this.url}${channelId}/ban-member/`, { user_id: userId, reason });
+  }
+
+  // Quitte une conversation. Le dernier admin doit désigner un successeur.
+  // En cas de refus (successeur requis), l'erreur porte `successorRequired: true`.
+  leave(channelId: string, successorId?: string): Observable<void> {
+    const body = successorId ? { successor_id: successorId } : {};
+    return this.http
+      .post<void>(`${this.url}${channelId}/leave/`, body)
+      .pipe(tap(() => this._channels.update((list) => list.filter((c) => c.id !== channelId))))
+      .pipe(
+        catchError((e: unknown) => {
+          if (e instanceof HttpErrorResponse && e.error?.successor_required) {
+            return throwError(() => Object.assign(new Error('SUCCESSOR_REQUIRED'), { successorRequired: true }));
+          }
+          return throwError(() => e);
+        }),
+      );
+  }
+
+  // Supprime une conversation (réservé à l'admin du channel).
+  deleteChannel(channelId: string): Observable<void> {
+    return this.http
+      .delete<void>(`${this.url}${channelId}/`)
+      .pipe(tap(() => this._channels.update((list) => list.filter((c) => c.id !== channelId))));
   }
   // Cherche un utilisateur par son nom (le back n'a pas de recherche, on filtre la liste).
   findUser(username: string): Observable<{ id: string; username: string } | undefined> {

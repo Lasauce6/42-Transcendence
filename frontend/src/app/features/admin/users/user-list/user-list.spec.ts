@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideTranslateService } from '@ngx-translate/core';
+import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
 import { AdminUser } from '../../admin-user.model';
 
@@ -93,6 +94,39 @@ describe('UserList', () => {
 
     http.expectNone({ method: 'PATCH', url: '/api/users/u1/' });
     expect(component.canSave()).toBe(false);
+  });
+
+  // --- Un admin gère ses propres rôles ---
+
+  // Charge le profil de l'utilisateur connecté avant le premier rendu.
+  function loginAs(id: string, role: 'ADMIN' | 'MODERATOR' | 'USER') {
+    TestBed.inject(CurrentUser)
+      .load()
+      .subscribe();
+    http.expectOne('/api/users/me/').flush({ id, username: 'me', email: 'me@test', role });
+  }
+
+  it("permet à l'admin de changer son propre rôle", () => {
+    TestBed.inject(CurrentUser).clear();
+    loginAs('u2', 'ADMIN');
+    // La liste a déjà été chargée : bob (u2) est l'admin connecté.
+    expect(component.myId()).toBe('u2');
+
+    const change = { target: { value: 'MODERATOR' } } as unknown as Event;
+    component.changeRole(users[1], change);
+
+    const req = http.expectOne({ method: 'POST', url: '/api/users/u2/promote/' });
+    expect(req.request.body).toEqual({ role: 'MODERATOR' });
+    req.flush({ ...users[1], role: 'MODERATOR' });
+
+    expect(component.users().find((u) => u.id === 'u2')?.role).toBe('MODERATOR');
+  });
+
+  it("ne propose pas de se supprimer soi-même", () => {
+    TestBed.inject(CurrentUser).clear();
+    loginAs('u2', 'ADMIN');
+
+    expect(component.selectable().map((u) => u.id)).toEqual(['u1', 'u3']);
   });
 });
 

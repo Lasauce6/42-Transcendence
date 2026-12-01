@@ -3,12 +3,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpEventType } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { Channel, ChatMessage, MemberEvent } from '@core/models/chat.model';
+import { Channel, ChannelMember, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { ChatService } from '@core/services/chat';
 import { ChatSocket } from '@core/services/chat-socket';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
-import { UiAlert, UiAvatar, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner } from '@shared/ui';
+import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner } from '@shared/ui';
 
 // Mêmes règles que le back (backend/chat/files.py) : extensions acceptées et taille max.
 export const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.txt', '.docx', '.xlsx'];
@@ -17,7 +17,7 @@ export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 Mo
 // Page d'une conversation : affiche les messages et permet d'en envoyer.
 @Component({
   selector: 'app-chat-window',
-  imports: [RouterLink, TranslatePipe, UiAlert, UiAvatar, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner],
+  imports: [RouterLink, TranslatePipe, UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner],
   providers: [ChatSocket],
   templateUrl: './chat-window.html',
 })
@@ -59,6 +59,61 @@ export class ChatWindow implements OnInit, OnDestroy {
     const me = this.currentUser.profile()?.id;
     return (channel.members ?? []).some((m) => m.id === me && m.role === 'ADMIN');
   });
+
+  // Même règle que le back (_can_moderate) : modérateur/admin global, ou admin
+  // du channel. Faux dans une conversation privée, dont la liste des membres
+  // n'est pas affichée.
+  readonly canModerate = computed(() => {
+    const channel = this.channel();
+    if (!channel || channel.type === 'PRIVATE') {
+      return false;
+    }
+    const role = this.currentUser.profile()?.role;
+    if (role === 'ADMIN' || role === 'MODERATOR') {
+      return true;
+    }
+    return this.isChannelAdmin();
+  });
+
+  // Vrai si je suis admin de ce channel (rôle ADMIN sur ma ligne de membre).
+  private isChannelAdmin(): boolean {
+    const me = this.currentUser.profile()?.id;
+    return (this.channel()?.members ?? []).some((m) => m.id === me && m.role === 'ADMIN');
+  }
+
+  // Peut-on kicker/bannir ce membre ? Jamais soi-même ; un admin du channel n'est
+  // protégé que vis-à-vis de tous sauf de l'admin global (même garde-fou que le
+  // back, _is_protected) : deux admins d'un même channel sont pairs.
+  canKick(member: ChannelMember): boolean {
+    if (!this.canModerate()) {
+      return false;
+    }
+    if (member.id === this.currentUser.profile()?.id) {
+      return false;
+    }
+    if (member.role === 'ADMIN' && this.currentUser.profile()?.role !== 'ADMIN') {
+      return false;
+    }
+    return true;
+  }
+
+  // Tout membre peut quitter un channel de groupe/public. En privé, il n'y a
+  // rien à quitter (la conversation est liée à l'amitié) : on ne propose rien.
+  readonly canLeave = computed(() => this.channel()?.type !== 'PRIVATE' && !!this.channel());
+
+  // Le successeur à désigner quand le dernier admin part : les autres membres.
+  readonly successors = computed(() =>
+    (this.channel()?.members ?? []).filter((m) => m.id !== this.currentUser.profile()?.id),
+  );
+
+  // Supprimer le channel : réservé à son admin (pas aux modérateurs globaux).
+  readonly canDeleteChannel = computed(() => {
+    const channel = this.channel();
+    return !!channel && channel.type !== 'PRIVATE' && this.isChannelAdmin();
+  });
+
+  // Affiché quand le back refuse le départ d'un admin : il doit nommer un successeur.
+  readonly successorRequired = signal(false);
 
   displayName(c: Channel): string {
     return this.service.displayName(c);
@@ -275,6 +330,66 @@ export class ChatWindow implements OnInit, OnDestroy {
         this.memberAdded.set(true);
       },
       error: () => this.memberError.set(true),
+    });
+  }
+
+  // Retire (kick) un membre de la conversation, après confirmation.
+  kick(member: ChannelMember): void {
+    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_KICK', { username: member.username }))) {
+      return;
+    }
+    this.service.removeMember(this.channelId(), member.id).subscribe({
+      error: () => {}, // l'interceptor affiche déjà un toast d'erreur
+    });
+  }
+
+  // Bannit un membre de la conversation, après confirmation.
+  ban(member: ChannelMember): void {
+    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_BAN', { username: member.username }))) {
+      return;
+    }
+    this.service.banMember(this.channelId(), member.id).subscribe({
+      error: () => {},
+    });
+  }
+
+  // Quitte la conversation, après confirmation. Si le back refuse parce qu'on
+  // est le dernier admin, ouvre le choix du successeur au lieu de partir.
+  leave(successorId?: string): void {
+    if (successorId === undefined && !window.confirm(this.translate.instant('CHAT.CONFIRM_LEAVE'))) {
+      return;
+    }
+    this.successorRequired.set(false);
+    this.service.leave(this.channelId(), successorId).subscribe({
+      next: () => this.afterLeave(),
+      error: (e: unknown) => {
+        if ((e as { successorRequired?: boolean }).successorRequired) {
+          this.successorRequired.set(true);
+          return;
+        }
+      },
+    });
+  }
+
+  // Le dernier admin a choisi qui lui succède : on part avec ce successeur.
+  chooseSuccessor(successorId: string): void {
+    this.leave(successorId);
+  }
+
+  // Ferme la socket et revient à la liste des conversations.
+  private afterLeave(): void {
+    this.socket.close();
+    this.router.navigate(['/chat']);
+  }
+
+  // Supprime la conversation (réservé à son admin), après confirmation.
+  deleteChannel(): void {
+    if (!window.confirm(this.translate.instant('CHAT.CONFIRM_DELETE_CHANNEL'))) {
+      return;
+    }
+    this.service.deleteChannel(this.channelId()).subscribe({
+      next: () => this.afterLeave(),
+      error: () => {},
     });
   }
 }

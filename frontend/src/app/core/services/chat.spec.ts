@@ -143,5 +143,91 @@ describe('ChatService', () => {
 
     expect(service.channels()[0].members?.map((m) => m.username)).toEqual(['alice']);
   });
+
+  // --- Modération : kick, ban, quitter ---
+
+  it('retire un membre du channel via remove-member', () => {
+    let done = false;
+    service.removeMember('c1', 'u2').subscribe(() => (done = true));
+
+    const req = http.expectOne('/api/channels/c1/remove-member/');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ user_id: 'u2' });
+    req.flush({});
+
+    expect(done).toBe(true);
+  });
+
+  it('bannit un membre avec une raison', () => {
+    let done = false;
+    service.banMember('c1', 'u2', 'spam').subscribe(() => (done = true));
+
+    const req = http.expectOne('/api/channels/c1/ban-member/');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ user_id: 'u2', reason: 'spam' });
+    req.flush({});
+
+    expect(done).toBe(true);
+  });
+
+  it('quitte le channel sans successeur', () => {
+    let done = false;
+    service.leave('c1').subscribe(() => (done = true));
+
+    const req = http.expectOne('/api/channels/c1/leave/');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({});
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(done).toBe(true);
+  });
+
+  it('quitte le channel en désignant un successeur', () => {
+    service.leave('c1', 'u2').subscribe();
+
+    const req = http.expectOne('/api/channels/c1/leave/');
+    expect(req.request.body).toEqual({ successor_id: 'u2' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('retire le channel de la liste après le départ', () => {
+    groupWithMembers({ id: 'u1', username: 'alice' });
+
+    service.leave('c1').subscribe();
+    http.expectOne('/api/channels/c1/leave/').flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(service.channels().map((c) => c.id)).toEqual([]);
+  });
+
+  it('signale si le départ exige un successeur', () => {
+    let required = false;
+    service.leave('c1').subscribe({ error: (e) => (required = e.successorRequired) });
+
+    http
+      .expectOne('/api/channels/c1/leave/')
+      .flush({ successor_required: true }, { status: 400, statusText: 'Bad Request' });
+
+    expect(required).toBe(true);
+  });
+
+  it('supprime le channel via l’API', () => {
+    let done = false;
+    service.deleteChannel('c1').subscribe(() => (done = true));
+
+    const req = http.expectOne('/api/channels/c1/');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(done).toBe(true);
+  });
+
+  it('retire le channel supprimé de la liste', () => {
+    groupWithMembers({ id: 'u1', username: 'alice' });
+
+    service.deleteChannel('c1').subscribe();
+    http.expectOne('/api/channels/c1/').flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(service.channels().map((c) => c.id)).toEqual([]);
+  });
 });
 

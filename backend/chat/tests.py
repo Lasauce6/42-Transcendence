@@ -736,6 +736,132 @@ class ChannelOwnerTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    # --- Modérateurs et admins globaux gèrent les channels (kick / ban) ---
+
+    def _set_role(self, user, role):
+        user.role = role
+        user.save()
+
+    def _add_simple_member(self):
+        user = User.objects.create_user(
+            username="victim", email="victim@example.test", password="password123"
+        )
+        self.client.post(
+            f"/api/channels/{self.channel_id}/add-member/",
+            {"user_id": str(user.id)},
+            format="json",
+        )
+        return user
+
+    def test_un_moderateur_global_peut_retirer_un_membre(self):
+        victim = self._add_simple_member()
+        self.login(self.member)
+        self._set_role(self.member, "MODERATOR")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/remove-member/",
+            {"user_id": str(victim.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertFalse(self._is_member(victim))
+
+    def test_un_moderateur_global_peut_bannir_un_membre(self):
+        """La liste exige que les modérateurs ET les admins gèrent le ban."""
+        from chat.models import ChannelBan
+
+        victim = self._add_simple_member()
+        self.login(self.member)
+        self._set_role(self.member, "MODERATOR")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/ban-member/",
+            {"user_id": str(victim.id), "reason": "spam"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertTrue(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=victim).exists()
+        )
+
+    def test_un_moderateur_global_peut_debannir(self):
+        from chat.models import ChannelBan
+
+        victim = self._add_simple_member()
+        ChannelBan.objects.create(channel_id=self.channel_id, user=victim)
+        self.login(self.member)
+        self._set_role(self.member, "MODERATOR")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/unban-member/",
+            {"user_id": str(victim.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=victim).exists()
+        )
+
+    def test_un_moderateur_global_ne_peut_pas_bannir_l_admin_du_channel(self):
+        """La hiérarchie du salon est protégée : un modérateur global peut
+        modérer les membres, pas retirer celui qui possède le channel."""
+        from chat.models import ChannelBan
+
+        self.login(self.member)
+        self._set_role(self.member, "MODERATOR")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/ban-member/",
+            {"user_id": str(self.owner.id), "reason": "spam"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=self.owner).exists()
+        )
+
+    def test_un_moderateur_global_ne_peut_pas_retirer_l_admin_du_channel(self):
+        self.login(self.member)
+        self._set_role(self.member, "MODERATOR")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/remove-member/",
+            {"user_id": str(self.owner.id)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(self._is_member(self.owner))
+
+    def test_un_admin_global_peut_bannir_l_admin_du_channel(self):
+        """Contrôle : l'admin global, lui, passe au-dessus de la hiérarchie."""
+        from chat.models import ChannelBan
+
+        self.login(self.member)
+        self._set_role(self.member, "ADMIN")
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/ban-member/",
+            {"user_id": str(self.owner.id), "reason": "abus"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        self.assertTrue(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=self.owner).exists()
+        )
+
+    def test_un_admin_du_channel_ne_peut_pas_bannir_un_autre_admin_du_channel(self):
+        """Deux admins d'un même channel sont pairs : ni l'un ni l'autre n'a
+        autorité sur l'autre. Seul un admin global peut les retirer."""
+        from chat.models import ChannelBan, ChannelMember
+
+        ChannelMember.objects.filter(channel_id=self.channel_id, user=self.member).update(
+            role="ADMIN"
+        )
+        self.login(self.owner)
+        response = self.client.post(
+            f"/api/channels/{self.channel_id}/ban-member/",
+            {"user_id": str(self.member.id), "reason": "dispute"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(
+            ChannelBan.objects.filter(channel_id=self.channel_id, user=self.member).exists()
+        )
+
     def test_le_createur_ne_peut_pas_supprimer_le_message_d_un_autre(self):
         """Comportement actuel : la suppression des messages d'autrui est réservée aux
         ADMIN / MODERATOR globaux, l'admin du channel n'en a pas le droit."""
@@ -799,3 +925,148 @@ class ChannelOwnerTests(APITestCase):
             f"/api/channels/{self.channel_id}/", {"name": "pirate"}, format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+
+class LeaveChannelTests(APITestCase):
+    """Un membre peut quitter un channel ; l'admin qui part nomme un successeur."""
+
+    def setUp(self):
+        from chat.models import Channel, ChannelMember
+
+        self.alice = User.objects.create_user(
+            username="alice", email="alice@example.test", password="password123"
+        )
+        self.bob = User.objects.create_user(
+            username="bob", email="bob@example.test", password="password123"
+        )
+        self.carol = User.objects.create_user(
+            username="carol", email="carol@example.test", password="password123"
+        )
+        self.outsider = User.objects.create_user(
+            username="outsider", email="outsider@example.test", password="password123"
+        )
+        self.channel = Channel.objects.create(
+            name="le-channel", type="GROUP", created_by=self.alice
+        )
+        ChannelMember.objects.create(
+            channel=self.channel, user=self.alice, role="ADMIN"
+        )
+        ChannelMember.objects.create(channel=self.channel, user=self.bob)
+        ChannelMember.objects.create(channel=self.channel, user=self.carol)
+        self.client = APIClient()
+
+    def login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def url(self):
+        return f"/api/channels/{self.channel.id}/leave/"
+
+    def _is_member(self, user):
+        from chat.models import ChannelMember
+
+        return ChannelMember.objects.filter(channel=self.channel, user=user).exists()
+
+    def _admin(self):
+        from chat.models import ChannelMember
+
+        return set(
+            ChannelMember.objects.filter(channel=self.channel, role="ADMIN").values_list(
+                "user__username", flat=True
+            )
+        )
+
+    # --- Un simple membre peut partir ---
+
+    def test_un_membre_peut_quitter_le_channel(self):
+        self.login(self.bob)
+        response = self.client.post(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.data)
+        self.assertFalse(self._is_member(self.bob))
+        # Les autres restent, avec leurs rôles.
+        self.assertTrue(self._is_member(self.alice))
+        self.assertTrue(self._is_member(self.carol))
+        self.assertEqual(self._admin(), {"alice"})
+
+    def test_le_channel_disparait_de_sa_liste_apres_depart(self):
+        self.login(self.bob)
+        self.client.post(self.url())
+
+        response = self.client.get("/api/channels/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([c["id"] for c in response.data], [])
+
+    def test_un_non_membre_ne_peut_pas_quitter(self):
+        self.login(self.outsider)
+        response = self.client.post(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    # --- L'admin qui part nomme un successeur ---
+
+    def test_l_admin_qui_part_transmet_le_role_au_successeur(self):
+        from chat.models import ChannelMember
+
+        self.login(self.alice)
+        response = self.client.post(self.url(), {"successor_id": str(self.bob.id)}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.data)
+        self.assertFalse(self._is_member(self.alice))
+        self.assertEqual(self._admin(), {"bob"})
+        # Carol reste simple membre.
+        self.assertEqual(
+            ChannelMember.objects.get(channel=self.channel, user=self.carol).role, "MEMBER"
+        )
+
+    def test_l_admin_qui_part_doit_nommer_un_successeur(self):
+        """Sans successeur désigné, le départ de l'admin est refusé : un channel
+        ne doit jamais se retrouver sans admin."""
+        self.login(self.alice)
+        response = self.client.post(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(self._is_member(self.alice))
+        self.assertEqual(self._admin(), {"alice"})
+
+    def test_le_successeur_doit_etre_membre(self):
+        self.login(self.alice)
+        response = self.client.post(
+            self.url(), {"successor_id": str(self.outsider.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(self._is_member(self.alice))
+        self.assertEqual(self._admin(), {"alice"})
+
+    def test_le_successeur_ne_peut_pas_etre_soi_meme(self):
+        self.login(self.alice)
+        response = self.client.post(
+            self.url(), {"successor_id": str(self.alice.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(self._is_member(self.alice))
+
+    def test_l_admin_peut_partir_sans_successeur_s_il_reste_un_autre_admin(self):
+        from chat.models import ChannelMember
+
+        ChannelMember.objects.filter(channel=self.channel, user=self.bob).update(
+            role="ADMIN"
+        )
+        self.login(self.alice)
+        response = self.client.post(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.data)
+        self.assertEqual(self._admin(), {"bob"})
+
+    def test_l_admin_seul_du_channel_peut_le_supprimer_mais_pas_le_quitter(self):
+        """Admin seul avec un membre : il peut partir en nommant ce membre.
+        S'il est seul dans le channel, le départ vide le channel : on refuse."""
+        from chat.models import ChannelMember
+
+        ChannelMember.objects.filter(channel=self.channel).exclude(user=self.alice).delete()
+        self.login(self.alice)
+        response = self.client.post(self.url())
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)

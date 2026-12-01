@@ -57,5 +57,6 @@ export type MemberEventMember = ChannelMember | { id: string };
 export type MemberEvent =
   | { type: 'message_deleted'; id: string }
   | { type: 'member_added'; member: ChannelMember }
-  | { type: 'member_removed'; member: { id: string } }
+  // Un départ d'admin peut désigner un successeur, promu admin du channel.
+  | { type: 'member_removed'; member: { id: string }; new_admin?: { id: string; username: string } }
   | { type: 'member_banned'; member: { id: string }; reason?: string };

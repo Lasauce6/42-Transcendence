@@ -17,7 +17,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from users.models import Friendship
-from chat.services import get_or_create_private_channel
+from chat.services import find_private_channel, get_or_create_private_channel
 
 from .jwt_utils import issue_tokens
 from .permissions import Is2FADone, IsSelfOrAdmin
@@ -177,6 +177,19 @@ class UserViewSet(
                 status=400
             )
 
+        # Un admin gère ses propres rôles, mais jamais au point de laisser le
+        # système sans admin : c'est le seul garde-fou sur son propre compte.
+        if (
+            user == request.user
+            and user.role == 'ADMIN'
+            and new_role != 'ADMIN'
+            and self._is_last_admin(user)
+        ):
+            return Response(
+                {"detail": "Vous êtes le dernier admin : nommez un successeur avant de changer votre rôle."},
+                status=400
+            )
+
         user.role = new_role
         user.save(update_fields=['role', 'is_staff'])
 
@@ -184,14 +197,19 @@ class UserViewSet(
 
         return Response(UserSerializer(user).data)
 
+    def _is_last_admin(self, user):
+        """Vrai si `user` est le seul ADMIN du système."""
+        return not User.objects.filter(role='ADMIN').exclude(pk=user.pk).exists()
+
 
     @action(detail=True, methods=['post'], permission_classes=[IsAdmin])
     def demote(self, request, pk=None):
         user = self.get_object()
 
-        if user == request.user:
+        # Un admin peut se rétrograder lui-même, sauf s'il est le dernier.
+        if user == request.user and self._is_last_admin(user):
             return Response(
-                {"detail": "Vous ne pouvez pas vous rétrograder vous-même."},
+                {"detail": "Vous êtes le dernier admin : nommez un successeur avant de vous rétrograder."},
                 status=400
             )
 
@@ -323,6 +341,77 @@ class FriendshipViewSet(viewsets.ModelViewSet):
         friendship.status = Friendship.Status.BLOCKED
         friendship.save()
         return Response(FriendshipSerializer(friendship).data)
+
+    @action(detail=False, methods=["post"], url_path="block-user")
+    def block_user(self, request):
+        """Bloque un utilisateur, même sans relation existante.
+
+        Le bloqueur devient toujours le requester : le front peut ainsi afficher
+        « c'est toi qui l'as bloqué » ou « cette personne t'a bloqué ».
+        Une amitié en cours est remplacée, la conversation privée est supprimée.
+        """
+        user_id = request.data.get("user_id")
+        if not user_id:
+            return Response(
+                {"user_id": "user_id est requis."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if str(user_id) == str(request.user.id):
+            return Response(
+                {"user_id": "Vous ne pouvez pas vous bloquer vous-même."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            target = User.objects.get(pk=user_id)
+        except (User.DoesNotExist, ValueError):
+            return Response(
+                {"user_id": "Utilisateur introuvable."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        friendship = Friendship.objects.filter(
+            Q(requester=request.user, addressee=target)
+            | Q(requester=target, addressee=request.user)
+        ).first()
+
+        if friendship is None:
+            friendship = Friendship.objects.create(
+                requester=request.user, addressee=target, status=Friendship.Status.BLOCKED
+            )
+            created = True
+        else:
+            # La relation est réécrite pour que le bloqueur soit le requester.
+            friendship.requester = request.user
+            friendship.addressee = target
+            friendship.status = Friendship.Status.BLOCKED
+            friendship.save()
+            created = False
+
+        self._cut_private_channel(request.user, target)
+
+        log_action(request, "USER_BLOCK", target=target)
+        return Response(
+            FriendshipSerializer(friendship, context=self.get_serializer_context()).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=["post"])
+    def unblock(self, request, pk=None):
+        """Lève un blocage : la relation est supprimée (on ne redevient pas ami)."""
+        friendship = self.get_object()
+        if friendship.status != Friendship.Status.BLOCKED:
+            return Response(
+                {"detail": "Cette relation n'est pas bloquée."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        target = friendship.addressee if friendship.requester == request.user else friendship.requester
+        friendship.delete()
+        log_action(request, "USER_UNBLOCK", target=target)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def _cut_private_channel(self, a, b):
+        """Supprime la conversation privée entre deux utilisateurs, si elle existe."""
+        channel = find_private_channel(a, b)
+        if channel is not None:
+            channel.delete()
 
     @action(detail=False, methods=["get"])
     def friends(self, request):

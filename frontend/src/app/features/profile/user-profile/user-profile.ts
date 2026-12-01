@@ -120,6 +120,16 @@ export class UserProfile implements OnInit {
     this.run(this.friends.remove(f.id), 'TOAST.SUCCESS.FRIEND_REMOVED');
   }
 
+  // Bloque l'utilisateur affiché, même sans relation existante.
+  protected block(user: PublicProfile) {
+    this.run(this.friends.block(user.id), 'TOAST.SUCCESS.USER_BLOCKED');
+  }
+
+  // Lève le blocage : la relation est supprimée, on ne redevient pas ami.
+  protected unblock(f: Friendship) {
+    this.run(this.friends.unblock(f.id), 'TOAST.SUCCESS.USER_UNBLOCKED');
+  }
+
   protected message(user: PublicProfile) {
     this.run(
       this.chat

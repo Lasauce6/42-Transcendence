@@ -61,19 +61,41 @@
               >
                 <ui-icon name="trash" [size]="18" />{{ 'FRIENDS.REMOVE' | translate }}
               </button>
+              <button
+                uiButton
+                variant="ghost"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="('USER_PROFILE.BLOCK' | translate) + ' ' + p.username"
+                (click)="block(p)"
+              >
+                <ui-icon name="ban" [size]="18" />{{ 'USER_PROFILE.BLOCK' | translate }}
+              </button>
             </div>
           }
           @case ('sent') {
             <p class="mb-4 text-muted">{{ 'USER_PROFILE.REQUEST_SENT' | translate }}</p>
-            <button
-              uiButton
-              variant="secondary"
-              type="button"
-              [disabled]="busy()"
-              (click)="remove(friendship()!)"
-            >
-              {{ 'FRIENDS.CANCEL' | translate }}
-            </button>
+            <div class="flex flex-wrap gap-2">
+              <button
+                uiButton
+                variant="secondary"
+                type="button"
+                [disabled]="busy()"
+                (click)="remove(friendship()!)"
+              >
+                {{ 'FRIENDS.CANCEL' | translate }}
+              </button>
+              <button
+                uiButton
+                variant="ghost"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="('USER_PROFILE.BLOCK' | translate) + ' ' + p.username"
+                (click)="block(p)"
+              >
+                <ui-icon name="ban" [size]="18" />{{ 'USER_PROFILE.BLOCK' | translate }}
+              </button>
+            </div>
           }
           @case ('received') {
             <p class="mb-4 text-muted">
@@ -92,18 +114,49 @@
               >
                 <ui-icon name="x" [size]="18" />{{ 'FRIENDS.REJECT' | translate }}
               </button>
+              <button
+                uiButton
+                variant="ghost"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="('USER_PROFILE.BLOCK' | translate) + ' ' + p.username"
+                (click)="block(p)"
+              >
+                <ui-icon name="ban" [size]="18" />{{ 'USER_PROFILE.BLOCK' | translate }}
+              </button>
             </div>
           }
           @case ('blocked') {
-            <p class="text-muted">{{ 'USER_PROFILE.BLOCKED' | translate }}</p>
+            <p class="mb-4 text-muted">{{ 'USER_PROFILE.BLOCKED' | translate }}</p>
+            <button
+              uiButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="unblock(friendship()!)"
+            >
+              <ui-icon name="check" [size]="18" />{{ 'USER_PROFILE.UNBLOCK' | translate }}
+            </button>
           }
           @default {
             <p class="mb-4 text-muted">
               {{ 'USER_PROFILE.NOT_FRIEND' | translate: { name: p.username } }}
             </p>
-            <button uiButton type="button" [disabled]="busy()" (click)="add(p)">
-              <ui-icon name="plus" [size]="18" />{{ 'USER_PROFILE.ADD_FRIEND' | translate }}
-            </button>
+            <div class="flex flex-wrap gap-2">
+              <button uiButton type="button" [disabled]="busy()" (click)="add(p)">
+                <ui-icon name="plus" [size]="18" />{{ 'USER_PROFILE.ADD_FRIEND' | translate }}
+              </button>
+              <button
+                uiButton
+                variant="ghost"
+                type="button"
+                [disabled]="busy()"
+                [attr.aria-label]="('USER_PROFILE.BLOCK' | translate) + ' ' + p.username"
+                (click)="block(p)"
+              >
+                <ui-icon name="ban" [size]="18" />{{ 'USER_PROFILE.BLOCK' | translate }}
+              </button>
+            </div>
           }
         }
       </ui-card>
