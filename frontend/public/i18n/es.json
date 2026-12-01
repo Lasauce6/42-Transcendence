@@ -287,6 +287,8 @@
     "DELETED": "Mensaje eliminado",
     "DELETE_MESSAGE": "Eliminar",
     "CONFIRM_DELETE_MESSAGE": "¿Eliminar este mensaje?",
+    "CONFIRM_SEND_FILE": "¿Enviar {{name}} ({{size}}) a este canal?",
+    "SEND_FILE": "Enviar",
     "MEMBERS_TITLE": "Miembros",
     "EVENT": {
       "member_added": "{{username}} se ha unido al canal.",

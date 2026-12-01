@@ -287,6 +287,8 @@
     "DELETED": "Message supprimé",
     "DELETE_MESSAGE": "Supprimer",
     "CONFIRM_DELETE_MESSAGE": "Supprimer ce message ?",
+    "CONFIRM_SEND_FILE": "Envoyer {{name}} ({{size}}) dans ce channel ?",
+    "SEND_FILE": "Envoyer",
     "MEMBERS_TITLE": "Membres",
     "EVENT": {
       "member_added": "{{username}} a rejoint le channel.",

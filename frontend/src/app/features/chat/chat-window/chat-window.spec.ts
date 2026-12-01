@@ -27,9 +27,12 @@ const fakeSocket = {
 
 // Fausse modale de confirmation : acceptNext() / cancelNext() décident de la
 // prochaine réponse, et chaque demande est gardée pour être inspectée.
+// `pending` laisse la modale ouverte sans répondre, pour vérifier qu'une
+// action attend vraiment la décision de l'utilisateur.
 const confirmDialog = {
   requests: [] as ConfirmRequest[],
   nextAnswer: true,
+  pending: false,
   acceptNext() {
     this.nextAnswer = true;
   },
@@ -39,6 +42,9 @@ const confirmDialog = {
   service: {
     confirm: (request: ConfirmRequest) => {
       confirmDialog.requests.push(request);
+      if (confirmDialog.pending) {
+        return new Promise<boolean>(() => {});
+      }
       return Promise.resolve(confirmDialog.nextAnswer);
     },
   } as unknown as ConfirmService,
@@ -70,6 +76,7 @@ describe('ChatWindow', () => {
     http = TestBed.inject(HttpTestingController);
     confirmDialog.requests.length = 0;
     confirmDialog.nextAnswer = true;
+    confirmDialog.pending = false;
     await fixture.whenStable();
   });
 
@@ -90,20 +97,46 @@ describe('ChatWindow', () => {
     return { target: { files: [file], value: 'photo.png' } } as unknown as Event;
   }
 
-  it('envoie le fichier choisi puis vide le champ texte', () => {
+  it('envoie le fichier choisi après confirmation, puis vide le champ texte', async () => {
     component.draft.set('regarde');
     component.onFileSelected(fileEvent());
-    expect(component.uploading()).toBe(true);
+    await fixture.whenStable();
+    // La confirmation est demandée avant l'envoi : la modale a été appelée.
+    expect(confirmDialog.requests[0].title).toBe('CHAT.CONFIRM_SEND_FILE');
 
-    http.expectOne((req) => req.url.endsWith('/attachments/')).flush({});
+    const req = http.expectOne((req) => req.url.endsWith('/attachments/'));
+    expect(component.uploading()).toBe(true);
+    req.flush({});
 
     expect(component.uploading()).toBe(false);
     expect(component.uploadError()).toBe(false);
     expect(component.draft()).toBe('');
   });
 
-  it("affiche une erreur si l'envoi du fichier échoue", () => {
+  it("n'envoie pas le fichier si l'utilisateur annule la modale", async () => {
+    confirmDialog.cancelNext();
     component.onFileSelected(fileEvent());
+    await fixture.whenStable();
+
+    http.expectNone((req) => req.url.endsWith('/attachments/'));
+    expect(component.uploading()).toBe(false);
+    expect(component.uploadError()).toBe(false);
+  });
+
+  it("n'envoie rien tant que la modale est ouverte", () => {
+    // Modale laissée en suspens : tant que l'utilisateur n'a pas répondu, rien ne part.
+    confirmDialog.pending = true;
+    component.onFileSelected(fileEvent());
+
+    http.expectNone((req) => req.url.endsWith('/attachments/'));
+    expect(component.uploading()).toBe(false);
+    expect(confirmDialog.requests).toHaveLength(1);
+    confirmDialog.pending = false;
+  });
+
+  it("affiche une erreur si l'envoi du fichier échoue", async () => {
+    component.onFileSelected(fileEvent());
+    await fixture.whenStable();
 
     http
       .expectOne((req) => req.url.endsWith('/attachments/'))
@@ -146,26 +179,32 @@ describe('ChatWindow', () => {
     return { target: { files: [file], value: file.name } } as unknown as Event;
   }
 
-  it("refuse un format de fichier non accepté sans l'envoyer", () => {
+  it("refuse un format de fichier non accepté sans l'envoyer ni demander confirmation", async () => {
     component.onFileSelected(eventFor(new File(['x'], 'script.exe')));
+    await fixture.whenStable();
 
     http.expectNone((req) => req.url.endsWith('/attachments/'));
     expect(component.fileError()).toBe('CHAT.FILE_BAD_TYPE');
     expect(component.uploading()).toBe(false);
+    // Un fichier refusé ne doit pas faire perdre de temps avec une modale.
+    expect(confirmDialog.requests).toHaveLength(0);
   });
 
-  it("refuse un fichier trop lourd sans l'envoyer", () => {
+  it("refuse un fichier trop lourd sans l'envoyer ni demander confirmation", async () => {
     const big = new File(['x'], 'gros.pdf');
     Object.defineProperty(big, 'size', { value: MAX_FILE_SIZE + 1 });
     component.onFileSelected(eventFor(big));
+    await fixture.whenStable();
 
     http.expectNone((req) => req.url.endsWith('/attachments/'));
     expect(component.fileError()).toBe('CHAT.FILE_TOO_BIG');
+    expect(confirmDialog.requests).toHaveLength(0);
   });
 
-  it("demande la progression de l'envoi et affiche un toast à la fin", () => {
+  it("demande la progression de l'envoi et affiche un toast à la fin", async () => {
     const success = vi.spyOn(TestBed.inject(ToastService), 'success');
     component.onFileSelected(fileEvent());
+    await fixture.whenStable();
 
     const req = http.expectOne((r) => r.url.endsWith('/attachments/'));
     expect(req.request.reportProgress).toBe(true);

@@ -26,7 +26,7 @@ import { UiIcon } from './icon';
           class="flex w-full max-w-md flex-col gap-4 rounded-card border border-line-strong bg-surface p-6 shadow-[0_16px_48px_rgb(0_0_0/0.45)]"
           (click)="$event.stopPropagation()"
         >
-          <h2 [id]="'confirm-title-' + id" class="text-lg">{{ r.title }}</h2>
+          <h2 [id]="'confirm-title-' + id" class="text-lg [text-wrap:balance]">{{ r.title }}</h2>
           @if (r.message) {
             <p [id]="'confirm-message-' + id" class="text-sm text-muted">{{ r.message }}</p>
           }

@@ -6,7 +6,7 @@ export { UiCard } from './card';
 export { UiConfirmDialog } from './confirm-dialog';
 export { UiEmptyState } from './empty-state';
 export { UiField } from './field';
-export { UiFileCard } from './file-card';
+export { UiFileCard, formatFileSize } from './file-card';
 export { UiIcon } from './icon';
 export { UiListItem } from './list-item';
 export { UiMessageBubble } from './message-bubble';

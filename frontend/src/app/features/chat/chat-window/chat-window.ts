@@ -9,7 +9,7 @@ import { ChatSocket } from '@core/services/chat-socket';
 import { ConfirmService } from '@core/services/confirm';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
-import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner } from '@shared/ui';
+import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner, formatFileSize } from '@shared/ui';
 
 // Mêmes règles que le back (backend/chat/files.py) : extensions acceptées et taille max.
 export const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.txt', '.docx', '.xlsx'];
@@ -248,8 +248,10 @@ export class ChatWindow implements OnInit, OnDestroy {
     return null;
   }
 
-  // Appelée quand l'utilisateur choisit un fichier : le vérifie puis l'envoie dans la conversation.
-  onFileSelected(event: Event): void {
+  // Appelée quand l'utilisateur choisit un fichier : le vérifie, puis demande
+  // confirmation avant l'envoi. Un fichier refusé montre son erreur tout de
+  // suite, sans modale : confirmer un envoi doomed serait une perte de temps.
+  async onFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) {
@@ -261,6 +263,17 @@ export class ChatWindow implements OnInit, OnDestroy {
     this.uploadError.set(false);
     this.fileError.set(this.validateFile(file));
     if (this.fileError()) {
+      return;
+    }
+
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('CHAT.CONFIRM_SEND_FILE', {
+        name: file.name,
+        size: formatFileSize(file.size),
+      }),
+      confirmLabel: this.translate.instant('CHAT.SEND_FILE'),
+    });
+    if (!confirmed) {
       return;
     }
 
