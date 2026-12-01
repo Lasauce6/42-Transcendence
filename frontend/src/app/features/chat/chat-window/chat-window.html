@@ -34,14 +34,42 @@
         </h2>
         <ul class="mt-1.5 flex flex-col gap-0.5" aria-live="polite">
           @for (m of members(); track m.id) {
-            <li>
+            <li class="flex items-center gap-1">
               <a
                 [routerLink]="['/users', m.id]"
-                class="flex items-center gap-2.5 rounded-control px-2 py-1.5 text-muted no-underline hover:bg-surface-2 hover:text-ink"
+                class="flex min-w-0 grow items-center gap-2.5 rounded-control px-2 py-1.5 text-muted no-underline hover:bg-surface-2 hover:text-ink"
               >
                 <ui-avatar [name]="m.username" [src]="m.avatar" size="sm" />
                 <span class="truncate">{{ m.username }}</span>
+                @if (m.role === 'ADMIN') {
+                  <ui-badge variant="neutral">{{ 'CHAT.ROLE_ADMIN' | translate }}</ui-badge>
+                }
               </a>
+              @if (canKick(m)) {
+                <button
+                  uiButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  [attr.aria-label]="('CHAT.KICK' | translate) + ' ' + m.username"
+                  [attr.title]="('CHAT.KICK' | translate) + ' ' + m.username"
+                  (click)="kick(m)"
+                >
+                  <ui-icon name="x" [size]="14" />
+                </button>
+                <button
+                  uiButton
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  class="text-danger"
+                  [attr.aria-label]="('CHAT.BAN' | translate) + ' ' + m.username"
+                  [attr.title]="('CHAT.BAN' | translate) + ' ' + m.username"
+                  (click)="ban(m)"
+                >
+                  <ui-icon name="ban" [size]="14" />
+                </button>
+              }
             </li>
           }
         </ul>
@@ -67,7 +95,53 @@
           <span class="size-2 animate-pulse rounded-full bg-warning"></span>{{ 'CHAT.RECONNECTING' | translate }}
         </span>
       }
+      <div class="flex flex-wrap items-center gap-2">
+        @if (canDeleteChannel()) {
+          <button
+            type="button"
+            class="inline-flex min-h-9 items-center gap-2 border-danger/40 bg-transparent px-3 py-1.5 text-sm text-danger hover:bg-danger/10"
+            (click)="deleteChannel()"
+          >
+            <ui-icon name="trash" [size]="16" />{{ 'CHAT.DELETE_CHANNEL' | translate }}
+          </button>
+        }
+        @if (canLeave()) {
+          <button uiButton variant="ghost" size="sm" type="button" (click)="leave()">
+            <ui-icon name="arrowLeft" [size]="16" />{{ 'CHAT.LEAVE' | translate }}
+          </button>
+        }
+      </div>
     </header>
+
+    <!-- Le dernier admin qui part doit nommer un successeur -->
+    @if (successorRequired()) {
+      <ui-alert variant="info" class="mx-5 mt-3">
+        <div class="flex flex-col gap-2">
+          @if (successors().length === 0) {
+            <!-- Seul dans le channel : personne à nommer, la seule sortie est la suppression -->
+            <p>{{ 'CHAT.SUCCESSOR_REQUIRED_ALONE' | translate }}</p>
+            @if (canDeleteChannel()) {
+              <button
+                type="button"
+                class="inline-flex min-h-9 items-center gap-2 border-danger/40 bg-transparent px-3 py-1.5 text-sm text-danger hover:bg-danger/10"
+                (click)="deleteChannel()"
+              >
+                <ui-icon name="trash" [size]="16" />{{ 'CHAT.DELETE_CHANNEL' | translate }}
+              </button>
+            }
+          } @else {
+            <p>{{ 'CHAT.SUCCESSOR_REQUIRED' | translate }}</p>
+            <div class="flex flex-wrap gap-2">
+              @for (m of successors(); track m.id) {
+                <button uiButton variant="secondary" size="sm" type="button" (click)="chooseSuccessor(m.id)">
+                  {{ 'CHAT.MAKE_SUCCESSOR' | translate: { username: m.username } }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </ui-alert>
+    }
 
     <!-- Une conversation privée reste à deux ; l'ajout est réservé aux admins du channel -->
     @if (canAddMember()) {

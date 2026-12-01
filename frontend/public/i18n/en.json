@@ -222,7 +222,9 @@
       "FRIEND_REJECTED": "Friend request declined.",
       "FRIEND_REMOVED": "Friend removed.",
       "FILE_SENT": "File sent.",
-      "MESSAGE_DELETED": "Message deleted."
+      "MESSAGE_DELETED": "Message deleted.",
+      "USER_BLOCKED": "User blocked.",
+      "USER_UNBLOCKED": "User unblocked."
     },
     "ERROR": {
       "NETWORK": "Server unreachable. Check your connection.",
@@ -290,7 +292,19 @@
       "self_member_banned": "You were banned from this channel."
     },
     "FILE_BAD_TYPE": "Format not accepted (jpg, png, gif, webp, pdf, txt, docx, xlsx).",
-    "FILE_TOO_BIG": "File too large (10 MB max)."
+    "FILE_TOO_BIG": "File too large (10 MB max).",
+    "LEAVE": "Leave channel",
+    "DELETE_CHANNEL": "Delete channel",
+    "CONFIRM_LEAVE": "Leave this channel?",
+    "CONFIRM_DELETE_CHANNEL": "Permanently delete this channel and all its messages?",
+    "CONFIRM_KICK": "Remove {{username}} from this channel?",
+    "CONFIRM_BAN": "Ban {{username}} from this channel? They will no longer be able to join.",
+    "SUCCESSOR_REQUIRED": "You are the last admin of this channel: choose who becomes admin in your place.",
+    "SUCCESSOR_REQUIRED_ALONE": "You are alone in this channel: there is no one to make admin. To leave it, delete it.",
+    "MAKE_SUCCESSOR": "Make {{username}} admin",
+    "ROLE_ADMIN": "Admin",
+    "KICK": "Remove",
+    "BAN": "Ban"
   },
   "API_DOCS": {
     "TITLE": "API documentation",
@@ -506,6 +520,8 @@
     "REQUEST_RECEIVED": "{{name}} sent you a friend request.",
     "BLOCKED": "You cannot interact with this user.",
     "NOT_FRIEND": "You are not friends with {{name}} yet.",
-    "ADD_FRIEND": "Add friend"
+    "ADD_FRIEND": "Add friend",
+    "BLOCK": "Block",
+    "UNBLOCK": "Unblock"
   }
 }

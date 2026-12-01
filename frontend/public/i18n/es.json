@@ -222,7 +222,9 @@
       "FRIEND_REJECTED": "Solicitud de amistad rechazada.",
       "FRIEND_REMOVED": "Amigo eliminado.",
       "FILE_SENT": "Archivo enviado.",
-      "MESSAGE_DELETED": "Mensaje eliminado."
+      "MESSAGE_DELETED": "Mensaje eliminado.",
+      "USER_BLOCKED": "Usuario bloqueado.",
+      "USER_UNBLOCKED": "Usuario desbloqueado."
     },
     "ERROR": {
       "NETWORK": "Servidor inaccesible. Comprueba tu conexión.",
@@ -290,7 +292,19 @@
       "self_member_banned": "Te han baneado de este canal."
     },
     "FILE_BAD_TYPE": "Formato no aceptado (jpg, png, gif, webp, pdf, txt, docx, xlsx).",
-    "FILE_TOO_BIG": "Archivo demasiado grande (10 MB máximo)."
+    "FILE_TOO_BIG": "Archivo demasiado grande (10 MB máximo).",
+    "LEAVE": "Salir del canal",
+    "DELETE_CHANNEL": "Eliminar el canal",
+    "CONFIRM_LEAVE": "¿Salir de este canal?",
+    "CONFIRM_DELETE_CHANNEL": "¿Eliminar definitivamente este canal y todos sus mensajes?",
+    "CONFIRM_KICK": "¿Expulsar a {{username}} de este canal?",
+    "CONFIRM_BAN": "¿Banear a {{username}} de este canal? No podrá volver a unirse.",
+    "SUCCESSOR_REQUIRED": "Eres el último administrador de este canal: elige quién pasa a ser administrador.",
+    "SUCCESSOR_REQUIRED_ALONE": "Estás solo en este canal: no hay nadie a quien nombrar administrador. Para salir, elimínalo.",
+    "MAKE_SUCCESSOR": "Nombrar administrador a {{username}}",
+    "ROLE_ADMIN": "Admin",
+    "KICK": "Expulsar",
+    "BAN": "Banear"
   },
   "API_DOCS": {
     "TITLE": "Documentación de la API",
@@ -506,6 +520,8 @@
     "REQUEST_RECEIVED": "{{name}} te ha enviado una solicitud de amistad.",
     "BLOCKED": "No puedes interactuar con este usuario.",
     "NOT_FRIEND": "Todavía no eres amigo de {{name}}.",
-    "ADD_FRIEND": "Añadir amigo"
+    "ADD_FRIEND": "Añadir amigo",
+    "BLOCK": "Bloquear",
+    "UNBLOCK": "Desbloquear"
   }
 }

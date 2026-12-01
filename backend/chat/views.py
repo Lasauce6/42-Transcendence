@@ -4,6 +4,7 @@ from channels.layers import get_channel_layer
 from django.core import signing
 from django.db import transaction
 from django.db.models import Q
+from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.utils.http import content_disposition_header
 from rest_framework import permissions, viewsets, status
@@ -32,6 +33,8 @@ from .services import (
     notify_user,
     send_channel_event,
 )
+
+User = get_user_model()
 
 
 class ChannelViewSet(viewsets.ModelViewSet):
@@ -73,8 +76,16 @@ class ChannelViewSet(viewsets.ModelViewSet):
         ).exists()
 
     def _can_ban(self, channel, user):
-        if user.role == "ADMIN":
-            return True
+        # Kick et ban suivent la même règle : modérateurs et admins globaux, ou
+        # admin du channel.
+        return self._can_moderate(channel, user)
+
+    def _is_protected(self, channel, user, actor):
+        """Un admin du channel ne peut être retiré ni banni que par un admin global :
+        ni un modérateur ni un autre admin du même channel n'ont autorité sur lui.
+        Un modérateur global modère les membres, pas la hiérarchie du salon."""
+        if actor.role == "ADMIN":
+            return False
         return ChannelMember.objects.filter(
             channel=channel, user=user, role=ChannelMember.Role.ADMIN
         ).exists()
@@ -175,6 +186,17 @@ class ChannelViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        target = User.objects.filter(pk=user_id).first()
+        if target is None:
+            return Response(
+                {"error": "Utilisateur introuvable."}, status=status.HTTP_404_NOT_FOUND
+            )
+        if self._is_protected(channel, target, request.user):
+            return Response(
+                {"error": "Vous ne pouvez pas retirer un admin de ce channel."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         deleted, _ = ChannelMember.objects.filter(
             channel=channel, user_id=user_id
         ).delete()
@@ -197,6 +219,64 @@ class ChannelViewSet(viewsets.ModelViewSet):
             {"message": "Membre retiré avec succès"},
             status=status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["post"])
+    def leave(self, request, pk=None):
+        channel = self.get_object()
+
+        # Le départ ne doit jamais laisser un channel sans admin : si l'on est
+        # le dernier admin, il faut désigner un successeur parmi les membres.
+        if not ChannelMember.objects.filter(channel=channel, user=request.user).exists():
+            return Response(
+                {"error": "Vous n'êtes pas membre de ce channel."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        membership = ChannelMember.objects.get(channel=channel, user=request.user)
+        is_last_admin = (
+            membership.role == ChannelMember.Role.ADMIN
+            and ChannelMember.objects.filter(
+                channel=channel, role=ChannelMember.Role.ADMIN
+            ).count() == 1
+        )
+        if not is_last_admin:
+            membership.delete()
+            log_action(request, "CHANNEL_LEAVE", target=channel, details={})
+            send_channel_event(
+                channel.id,
+                {"type": "member_removed", "member": {"id": str(request.user.id)}},
+            )
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        successor_id = request.data.get("successor_id")
+        if not successor_id:
+            return Response(
+                {"error": "Vous êtes le dernier admin : désignez un successeur.", "successor_required": True},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        successor = ChannelMember.objects.filter(
+            channel=channel, user_id=successor_id
+        ).exclude(user=request.user).first()
+        if successor is None:
+            return Response(
+                {"error": "Le successeur doit être un autre membre du channel."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        successor.role = ChannelMember.Role.ADMIN
+        successor.save(update_fields=["role"])
+        membership.delete()
+        log_action(request, "CHANNEL_LEAVE", target=channel, details={"successor_id": str(successor_id)})
+        send_channel_event(
+            channel.id,
+            {
+                "type": "member_removed",
+                "member": {"id": str(request.user.id)},
+                "new_admin": {"id": str(successor.user.id), "username": successor.user.username},
+            },
+        )
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["get"])
     def messages(self, request, pk=None):
@@ -365,6 +445,17 @@ class ChannelViewSet(viewsets.ModelViewSet):
             return Response(
                 {"error": "Vous ne pouvez pas vous bannir vous-même."},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target = User.objects.filter(pk=user_id).first()
+        if target is None:
+            return Response(
+                {"error": "Utilisateur introuvable."}, status=status.HTTP_404_NOT_FOUND
+            )
+        if self._is_protected(channel, target, request.user):
+            return Response(
+                {"error": "Vous ne pouvez pas bannir un admin de ce channel."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         ChannelMember.objects.filter(channel=channel, user_id=user_id).delete()

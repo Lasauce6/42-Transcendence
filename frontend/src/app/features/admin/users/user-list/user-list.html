@@ -107,12 +107,12 @@
                   <td class="px-4 py-3 font-mono text-sm text-muted">{{ user.email }}</td>
                 }
                 <td class="px-4 py-3">
-                  <!-- Changement de rôle (désactivé sur sa propre ligne) -->
+                  <!-- Changement de rôle : actif partout, y compris sur sa propre ligne
+                       (un admin gère ses propres rôles ; le back refuse seulement s'il est le dernier admin) -->
                   <label [for]="'role-' + user.id" class="sr-only">{{ 'ADMIN.USERS.ROLE' | translate }}</label>
                   <select
                     [id]="'role-' + user.id"
                     class="py-2 font-mono text-[13px]"
-                    [disabled]="user.id === myId()"
                     (change)="changeRole(user, $event)"
                   >
                     @for (role of roles; track role) {

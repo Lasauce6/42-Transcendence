@@ -173,4 +173,43 @@ describe('Friends', () => {
 
     expect(success).not.toHaveBeenCalled();
   });
+
+  // --- Bloquer / débloquer ---
+
+  it("bloque un utilisateur sans relation existante", () => {
+    const emma = user('u5', 'emma');
+    service.block('u5').subscribe();
+
+    const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/friendships/block-user/');
+    expect(req.request.body).toEqual({ user_id: 'u5' });
+    req.flush(friendship('f9', me, emma, 'BLOCKED'));
+
+    // La relation bloque apparaît dans la liste, avec moi en requester.
+    const blocked = service.friendships().find((f) => f.id === 'f9');
+    expect(blocked?.status).toBe('BLOCKED');
+    expect(blocked?.requester).toBe('u1');
+  });
+
+  it('le blocage remplace une amitié existante dans la liste', () => {
+    service.block('u2').subscribe();
+
+    http
+      .expectOne('/api/friendships/block-user/')
+      .flush(friendship('f1', me, bob, 'BLOCKED'));
+
+    // Bob n'est plus un ami...
+    expect(service.friendRows().map((r) => r.username)).toEqual([]);
+    // ...mais la relation existe toujours, en BLOCKED.
+    expect(service.friendships().find((f) => f.id === 'f1')?.status).toBe('BLOCKED');
+  });
+
+  it('débloque supprime la relation de la liste', () => {
+    service.unblock('f1').subscribe();
+
+    const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/friendships/f1/unblock/');
+    expect(req.request.body).toEqual({});
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(service.friendships().some((f) => f.id === 'f1')).toBe(false);
+  });
 });

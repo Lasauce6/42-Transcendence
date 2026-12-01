@@ -445,6 +445,65 @@ class RolePromotionTests(APITestCase):
         self.assertEqual(self.modo.role, "USER")
         self.assertFalse(self.modo.is_staff)
 
+    # --- Un admin gère ses propres rôles ---
+    # Dans setUp, self.admin est le seul ADMIN : chaque test « peut se rétrograder »
+    # ajoute donc un second admin, sinon le garde-fou « dernier admin » s'applique.
+
+    def _add_second_admin(self):
+        return User.objects.create_user(
+            username="other_admin", email="other_admin@example.test",
+            password="password123", role="ADMIN", is_staff=True,
+        )
+
+    def test_admin_peut_se_retrograder_en_moderateur(self):
+        """« Gérer ses propres rôles » : un admin peut changer son propre rôle."""
+        self._add_second_admin()
+        self._login(self.admin)
+        response = self.client.post(
+            f"/api/users/{self.admin.id}/promote/", {"role": "MODERATOR"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, "MODERATOR")
+
+    def test_admin_peut_se_retrograder_en_user(self):
+        self._add_second_admin()
+        self._login(self.admin)
+        response = self.client.post(f"/api/users/{self.admin.id}/demote/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, "USER")
+        self.assertFalse(self.admin.is_staff)
+
+    def test_le_dernier_admin_ne_peut_pas_se_retrograder(self):
+        """Garde-fou : le système ne doit jamais se retrouver sans admin."""
+        self._login(self.admin)
+        response = self.client.post(f"/api/users/{self.admin.id}/demote/")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, "ADMIN")
+
+    def test_le_dernier_admin_ne_peut_pas_se_retrograder_en_moderateur(self):
+        self._login(self.admin)
+        response = self.client.post(
+            f"/api/users/{self.admin.id}/promote/", {"role": "MODERATOR"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, "ADMIN")
+
+    def test_un_admin_peut_se_retrograder_s_il_reste_un_autre_admin(self):
+        other = self._add_second_admin()
+        self._login(self.admin)
+        response = self.client.post(f"/api/users/{self.admin.id}/demote/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.role, "USER")
+        self.assertTrue(User.objects.filter(pk=other.pk, role="ADMIN").exists())
+
 
 class TwoFaPendingTokenTests(APITestCase):
     """Un JWT temporaire (two_fa_pending) ne doit servir qu'à valider la 2FA :
@@ -621,3 +680,192 @@ class TwoFaThrottleTests(APITestCase):
         response = self._verify(code)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("access", response.data)
+
+
+class BlockUnblockTests(APITestCase):
+    """Bloquer passe même sans relation, et débloquer supprime la relation."""
+
+    def setUp(self):
+        self.alice = User.objects.create_user(
+            username="balice", email="balice@example.test", password="password123"
+        )
+        self.bob = User.objects.create_user(
+            username="bbob", email="bbob@example.test", password="password123"
+        )
+        self.carol = User.objects.create_user(
+            username="bcarol", email="bcarol@example.test", password="password123"
+        )
+        self.client = APIClient()
+
+    def login(self, user):
+        token = RefreshToken.for_user(user).access_token
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def _relation(self, a, b):
+        return Friendship.objects.filter(
+            requester__in=[a, b], addressee__in=[a, b]
+        ).first()
+
+    # --- Bloquer ---
+
+    def test_bloque_un_inconnu_sans_relation_existante(self):
+        """Bloquer ne doit pas exiger d'être ami ni d'avoir une demande en cours."""
+        self.login(self.alice)
+        response = self.client.post(
+            "/api/friendships/block-user/", {"user_id": str(self.bob.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        relation = self._relation(self.alice, self.bob)
+        self.assertIsNotNone(relation)
+        self.assertEqual(relation.status, Friendship.Status.BLOCKED)
+        # Le bloqueur est toujours le requester, pour que le front sache qui a bloqué.
+        self.assertEqual(relation.requester, self.alice)
+
+    def test_bloque_remplace_une_amitie_existante(self):
+        Friendship.objects.create(
+            requester=self.bob, addressee=self.alice, status=Friendship.Status.ACCEPTED
+        )
+        self.login(self.alice)
+        response = self.client.post(
+            "/api/friendships/block-user/", {"user_id": str(self.bob.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        relation = self._relation(self.alice, self.bob)
+        self.assertEqual(relation.status, Friendship.Status.BLOCKED)
+        self.assertEqual(relation.requester, self.alice)
+
+    def test_bloquer_supprime_la_conversation_privee(self):
+        """Un blocage coupe le channel privé : les deux en sortent, il ne reste
+        pas accessible depuis la liste des conversations."""
+        from chat.models import Channel, ChannelMember
+        from chat.services import get_or_create_private_channel
+
+        get_or_create_private_channel(self.alice, self.bob)
+        self.login(self.alice)
+        self.client.post(
+            "/api/friendships/block-user/", {"user_id": str(self.bob.id)}, format="json"
+        )
+
+        self.assertFalse(ChannelMember.objects.filter(user=self.alice).exists())
+        self.assertFalse(ChannelMember.objects.filter(user=self.bob).exists())
+        self.assertFalse(Channel.objects.filter(type="PRIVATE").exists())
+
+    def test_on_ne_peut_pas_se_bloquer_soi_meme(self):
+        self.login(self.alice)
+        response = self.client.post(
+            "/api/friendships/block-user/", {"user_id": str(self.alice.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Friendship.objects.exists())
+
+    def test_bloquer_exige_un_user_id_valide(self):
+        self.login(self.alice)
+        response = self.client.post("/api/friendships/block-user/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        response = self.client.post(
+            "/api/friendships/block-user/", {"user_id": "00000000-0000-0000-0000-000000000000"}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    # --- Débloquer ---
+
+    def test_debloquer_supprime_la_relation(self):
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.alice)
+        response = self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.data)
+        self.assertIsNone(self._relation(self.alice, self.bob))
+
+    def test_debloquer_ne_restaure_pas_l_amitie(self):
+        """Le déblocage supprime la relation : on ne redevient pas ami, il faut
+        refaire une demande."""
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.alice)
+        self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        self.assertFalse(Friendship.objects.filter(
+            requester__in=[self.alice, self.bob], addressee__in=[self.alice, self.bob]
+        ).exists())
+
+    def test_apres_deblocage_on_peut_redemander_en_ami(self):
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.alice)
+        self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        response = self.client.post(
+            "/api/friendships/", {"addressee": str(self.bob.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+
+    def test_debloquer_une_relation_non_bloquee_est_refuse(self):
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.ACCEPTED
+        )
+        self.login(self.alice)
+        response = self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIsNotNone(self._relation(self.alice, self.bob))
+
+    def test_un_tiers_ne_peut_pas_debloquer(self):
+        """Un tiers ne voit même pas la relation (get_queryset filtre sur ses
+        relations à lui) : 404, pas 403, pour ne pas révéler qu'elle existe."""
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.carol)
+        response = self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIsNotNone(self._relation(self.alice, self.bob))
+
+    def test_la_personne_bloquee_peut_aussi_debloquer(self):
+        """Débloquer est symétrique : celui qui est bloqué peut aussi lever le blocage."""
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.bob)
+        response = self.client.post("/api/friendships/" + str(self._relation(self.alice, self.bob).id) + "/unblock/")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT, response.data)
+        self.assertIsNone(self._relation(self.alice, self.bob))
+
+    # --- Conséquences du blocage ---
+
+    def test_un_bloque_ne_peut_pas_envoyer_de_demande_d_ami(self):
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.bob)
+        response = self.client.post(
+            "/api/friendships/", {"addressee": str(self.alice.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Friendship.objects.count(), 1)
+
+    def test_un_bloque_ne_peut_pas_ouvrir_la_conversation_privee(self):
+        from chat.services import get_or_create_private_channel
+
+        get_or_create_private_channel(self.alice, self.bob)
+        Friendship.objects.create(
+            requester=self.alice, addressee=self.bob, status=Friendship.Status.BLOCKED
+        )
+        self.login(self.bob)
+        response = self.client.post(
+            "/api/channels/private/", {"user_id": str(self.alice.id)}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
