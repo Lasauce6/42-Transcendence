@@ -120,6 +120,14 @@ server {
         proxy_read_timeout 86400;
     }
 
+    # Assets du backend sans hash dans leur nom (thème de la doc API) : cache
+    # court avec revalidation plutôt que 30 jours, pour qu'une correction du
+    # thème soit visible sans attendre l'expiration.
+    location /static/ {
+        alias /app/static/;
+        add_header Cache-Control "public, max-age=300";
+    }
+
     location /media/ {
         alias /app/media/;
         expires 30d;

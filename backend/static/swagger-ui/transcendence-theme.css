@@ -1,0 +1,628 @@
+/*
+ * Thème de la doc API : Swagger UI au couleurs du design system du site.
+ *
+ * Les valeurs des tokens sont celles de frontend/src/styles.css (@theme). Si
+ * la palette du site change, il faut la reporter ici : ce fichier est servi
+ * par Django/nginx, hors du build Angular, il ne peut pas importer styles.css.
+ *
+ * Chargé APRÈS swagger-ui.css pour prendre la priorité. Le thème sombre natif
+ * de Swagger (classe .dark-mode, posée dans le template) est activé puis sa
+ * palette est remplacée par la nôtre.
+ */
+
+/* --- Design tokens du site --- */
+:root {
+  --tr-bg: #0d1016;
+  --tr-chrome: #10141b;
+  --tr-surface: #151a22;
+  --tr-surface-2: #1d2430;
+  --tr-line: #252c38;
+  --tr-line-strong: #343c4a;
+  --tr-ink: #e8ecf2;
+  --tr-muted: #9aa4b5;
+  --tr-accent: #3de0b0;
+  --tr-accent-ink: #06261d;
+  --tr-link: #7fe9c9;
+  --tr-danger: #ff5c7a;
+  --tr-warning: #ffc857;
+
+  --tr-font-sans: "Space Grotesk", system-ui, sans-serif;
+  --tr-font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --tr-radius-card: 14px;
+  --tr-radius-control: 10px;
+
+  /* Variantes de méthode : lisibles sur fond sombre, même famille que le site. */
+  --tr-get: #3de0b0;
+  --tr-post: #7fe9c9;
+  --tr-put: #ffc857;
+  --tr-patch: #9aa4b5;
+  --tr-delete: #ff5c7a;
+}
+
+/* --- Polices du site (mêmes fichiers que le front, noms stables) --- */
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2");
+}
+
+/* --- Base : fond, textes, polices --- */
+.swagger-ui {
+  color: var(--tr-ink);
+  font-family: var(--tr-font-sans);
+  font-size: 15px;
+}
+.swagger-ui .scheme-container,
+.swagger-ui .info,
+.swagger-ui .wrapper,
+.swagger-ui .swagger-ui-wrap {
+  background: transparent;
+}
+.swagger-ui p,
+.swagger-ui li,
+.swagger-ui .info .title,
+.swagger-ui .info p,
+.swagger-ui .opblock-description,
+.swagger-ui .opblock-summary-description {
+  color: var(--tr-ink);
+}
+.swagger-ui a {
+  color: var(--tr-link);
+  font-family: inherit;
+}
+.swagger-ui .info h1,
+.swagger-ui .info .title {
+  font-family: var(--tr-font-sans);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--tr-ink);
+}
+.swagger-ui .info .title small.version,
+.swagger-ui .info .title small {
+  background: var(--tr-surface-2);
+  border: 1px solid var(--tr-line-strong);
+  color: var(--tr-ink);
+  border-radius: 999px;
+  font-family: var(--tr-font-mono);
+}
+.swagger-ui .info .title small pre,
+.swagger-ui .info .title small code {
+  color: var(--tr-ink);
+  padding: 0;
+}
+.swagger-ui .info .base-url,
+.swagger-ui .info a {
+  font-family: var(--tr-font-mono);
+  font-size: 13px;
+}
+/* Lien vers le schéma : Swagger le peint en bleu par défaut. */
+.swagger-ui .info a.link,
+.swagger-ui .info a.link .url,
+.swagger-ui .info a.link:hover,
+.swagger-ui .info a.link:hover .url {
+  color: var(--tr-link);
+  font-family: var(--tr-font-mono);
+  font-size: 13px;
+  text-decoration-color: var(--tr-line-strong);
+}
+/* Badge « OAS 3.0 » : Swagger le peint en vert lime, avec du texte en dur. */
+.swagger-ui .info .title small.version-stamp,
+.swagger-ui .info .title small.version-stamp pre.version,
+.swagger-ui .info .title small pre.version {
+  background: var(--tr-surface-2);
+  border: 1px solid var(--tr-line-strong);
+  color: var(--tr-ink);
+  border-radius: 999px;
+  font-family: var(--tr-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+}
+.swagger-ui .markdown p,
+.swagger-ui .markdown li,
+.swagger-ui .markdown code,
+.swagger-ui .renderedMarkdown p,
+.swagger-ui .renderedMarkdown li {
+  color: var(--tr-ink);
+}
+.swagger-ui .markdown code,
+.swagger-ui .renderedMarkdown code {
+  background: var(--tr-surface-2);
+  border: 1px solid var(--tr-line);
+  border-radius: 6px;
+  padding: 1px 5px;
+  font-family: var(--tr-font-mono);
+  font-size: 0.9em;
+}
+
+/* --- Barre du haut (infos + Authorize) --- */
+.swagger-ui .scheme-container {
+  background: var(--tr-chrome);
+  border-bottom: 1px solid var(--tr-line);
+}
+.swagger-ui .scheme-container .schemes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.swagger-ui .auth-wrapper,
+.swagger-ui .authorize {
+  font-family: var(--tr-font-sans);
+}
+.swagger-ui .btn {
+  background: var(--tr-surface-2);
+  border: 1px solid var(--tr-line-strong);
+  border-radius: var(--tr-radius-control);
+  color: var(--tr-ink);
+  font-family: var(--tr-font-sans);
+  font-weight: 500;
+  box-shadow: none;
+  text-shadow: none;
+}
+.swagger-ui .btn:hover {
+  border-color: var(--tr-accent);
+  color: var(--tr-accent);
+  box-shadow: none;
+}
+.swagger-ui .btn.authorize {
+  background: transparent;
+  border-color: var(--tr-accent);
+  color: var(--tr-accent);
+}
+.swagger-ui .btn.authorize svg {
+  fill: var(--tr-accent);
+}
+/* Le cadenas est un <path fill="#49cc90"> en attribut : seule une règle
+   !important sur le path passe devant un attribut de présentation SVG. */
+.swagger-ui .btn.authorize svg path,
+.swagger-ui .btn.authorize svg use,
+.swagger-ui .authorization__btn svg path,
+.swagger-ui .authorization__btn svg {
+  fill: var(--tr-accent) !important;
+}
+.swagger-ui .authorization__btn {
+  background: transparent;
+  border-color: var(--tr-accent);
+}
+.swagger-ui .authorization__btn svg {
+  fill: var(--tr-accent);
+}
+.swagger-ui .btn.authorize.unlocked:hover {
+  background: var(--tr-accent);
+  color: var(--tr-accent-ink);
+}
+
+/* --- Sections (tags) --- */
+.swagger-ui .opblock-tag-section {
+  border-bottom: 1px solid var(--tr-line);
+}
+.swagger-ui .opblock-tag {
+  background: transparent;
+  border-bottom: none;
+  color: var(--tr-ink);
+  font-family: var(--tr-font-mono);
+  font-weight: 600;
+  font-size: 16px;
+  padding: 12px 0;
+}
+.swagger-ui .opblock-tag:hover {
+  color: var(--tr-accent);
+}
+.swagger-ui .opblock-tag small {
+  color: var(--tr-muted);
+  font-family: var(--tr-font-sans);
+  font-weight: 400;
+  font-size: 14px;
+}
+
+/* --- Blocs d'opération --- */
+.swagger-ui .opblock {
+  background: var(--tr-surface);
+  border: 1px solid var(--tr-line-strong);
+  border-radius: var(--tr-radius-card);
+  box-shadow: none;
+  margin: 0 0 10px;
+  overflow: hidden;
+  backdrop-filter: none;
+}
+.swagger-ui .opblock.opblock-get,
+.swagger-ui .opblock.opblock-post,
+.swagger-ui .opblock.opblock-put,
+.swagger-ui .opblock.opblock-patch,
+.swagger-ui .opblock.opblock-delete,
+.swagger-ui .opblock.opblock-head,
+.swagger-ui .opblock.opblock-options,
+.swagger-ui .opblock.opblock-trace {
+  background: var(--tr-surface);
+  border-color: var(--tr-line-strong);
+}
+/* Swagger peint la bordure du bloc dans la couleur de la méthode (bleu #61affe
+   pour GET, etc.) via une règle plus spécifique : même spécificité requise. */
+.swagger-ui .opblock.opblock-get .opblock-summary,
+.swagger-ui .opblock.opblock-post .opblock-summary,
+.swagger-ui .opblock.opblock-put .opblock-summary,
+.swagger-ui .opblock.opblock-patch .opblock-summary,
+.swagger-ui .opblock.opblock-delete .opblock-summary,
+.swagger-ui .opblock.opblock-head .opblock-summary,
+.swagger-ui .opblock.opblock-options .opblock-summary,
+.swagger-ui .opblock.opblock-trace .opblock-summary,
+.swagger-ui .opblock .opblock-summary,
+.swagger-ui .opblock-summary,
+.swagger-ui .opblock-summary-control {
+  border-color: var(--tr-line-strong) !important;
+}
+.swagger-ui .opblock.opblock-get .opblock-summary-method {
+  background: var(--tr-get);
+}
+.swagger-ui .opblock.opblock-post .opblock-summary-method {
+  background: var(--tr-post);
+}
+.swagger-ui .opblock.opblock-put .opblock-summary-method {
+  background: var(--tr-put);
+}
+.swagger-ui .opblock.opblock-patch .opblock-summary-method {
+  background: var(--tr-patch);
+}
+.swagger-ui .opblock.opblock-delete .opblock-summary-method {
+  background: var(--tr-delete);
+}
+.swagger-ui .opblock-summary-method {
+  border-radius: var(--tr-radius-control);
+  color: var(--tr-bg);
+  font-family: var(--tr-font-mono);
+  font-weight: 600;
+  text-shadow: none;
+  letter-spacing: 0.02em;
+}
+/* Swagger fixe la police sur le bouton lui-même : même spécificité requise. */
+.swagger-ui .opblock .opblock-summary-method,
+.swagger-ui button.opblock-summary-method,
+.swagger-ui .opblock-summary .opblock-summary-method {
+  font-family: var(--tr-font-mono);
+  font-weight: 600;
+}
+.swagger-ui .opblock.opblock-delete .opblock-summary-method {
+  color: var(--tr-danger-ink, #1a0309);
+}
+.swagger-ui .opblock-summary-path,
+.swagger-ui .opblock-summary-path__deprecated,
+.swagger-ui .opblock-summary-path a.nostyle,
+.swagger-ui .opblock-summary-path a.nostyle span,
+.swagger-ui .opblock-summary-path span,
+.swagger-ui .opblock-summary .opblock-summary-path,
+.swagger-ui .opblock-summary .opblock-summary-path a {
+  color: var(--tr-ink);
+  font-family: var(--tr-font-mono);
+}
+.swagger-ui .opblock-summary-description {
+  color: var(--tr-muted);
+}
+.swagger-ui .opblock-summary {
+  border-bottom: 1px solid var(--tr-line);
+}
+.swagger-ui .opblock-body {
+  background: var(--tr-chrome);
+}
+.swagger-ui .opblock-section-header {
+  background: var(--tr-surface-2);
+  border-bottom: 1px solid var(--tr-line);
+  box-shadow: none;
+}
+/* Swagger peint l'en-tête de section (Parameters / Responses) en blanc
+   translucide : il faut une spécificité égale pour passer devant. */
+.swagger-ui .opblock .opblock-section-header,
+.swagger-ui .opblock-body .opblock-section-header,
+.swagger-ui .opblock-section-header h4,
+.swagger-ui .opblock-section-header > label,
+.swagger-ui .opblock-section-header .tab-header .tab-item {
+  background: var(--tr-surface-2);
+  color: var(--tr-ink);
+  font-family: var(--tr-font-sans);
+}
+.swagger-ui .opblock-section-header .tab-item.active h4,
+.swagger-ui .opblock-section-header .tab-item h4 {
+  color: var(--tr-ink);
+}
+.swagger-ui .opblock-section-header .btn.try-out__btn {
+  background: transparent;
+  border-color: var(--tr-accent);
+  color: var(--tr-accent);
+}
+.swagger-ui .opblock-section-header .btn.try-out__btn:hover {
+  background: var(--tr-accent);
+  color: var(--tr-accent-ink);
+}
+/* Execute : Swagger le peint en bleu ; on reprend le bouton primaire du site. */
+.swagger-ui .btn.execute,
+.swagger-ui .opblock-body .btn.execute,
+.swagger-ui .execute-wrapper .btn.execute {
+  background: var(--tr-accent);
+  border-color: var(--tr-accent);
+  color: var(--tr-accent-ink);
+  font-weight: 700;
+  text-shadow: none;
+  box-shadow: none;
+}
+.swagger-ui .btn.execute:hover {
+  filter: brightness(1.1);
+  background: var(--tr-accent);
+  color: var(--tr-accent-ink);
+}
+.swagger-ui .try-out__btn.cancel {
+  border-color: var(--tr-line-strong);
+  color: var(--tr-muted);
+}
+
+/* --- Paramètres et réponses --- */
+.swagger-ui .parameters-col_description,
+.swagger-ui .parameter__name,
+.swagger-ui .parameter__type,
+.swagger-ui .parameter__in,
+.swagger-ui .table-container,
+.swagger-ui .response-col_description,
+.swagger-ui .response-col_status {
+  color: var(--tr-ink);
+  font-family: var(--tr-font-sans);
+}
+.swagger-ui .parameter__name.required::after,
+.swagger-ui .parameter__name.required:after {
+  color: var(--tr-danger);
+}
+.swagger-ui .parameter__in,
+.swagger-ui .parameter__type,
+.swagger-ui .response-col_status,
+.swagger-ui .responses-table td,
+.swagger-ui .responses-table th {
+  font-family: var(--tr-font-mono);
+  font-size: 13px;
+}
+.swagger-ui .parameter__name {
+  font-family: var(--tr-font-mono);
+  font-weight: 600;
+}
+.swagger-ui .response-col_status {
+  font-weight: 600;
+}
+.swagger-ui .responses-table th {
+  border-bottom: 1px solid var(--tr-line-strong);
+  color: var(--tr-muted);
+}
+.swagger-ui .responses-table td {
+  border-bottom: 1px solid var(--tr-line);
+}
+.swagger-ui .response-inline-links {
+  color: var(--tr-muted);
+  font-family: var(--tr-font-mono);
+}
+/* Liens et en-têtes de la zone Responses : Swagger les peint en gris sombre
+   (#3b4151, sa couleur "texte" du thème clair), illisible sur fond nuit. */
+.swagger-ui .opblock .responses-table th,
+.swagger-ui .opblock .responses-table .col_header,
+.swagger-ui .opblock .response-col_links,
+.swagger-ui .opblock .response-col_links .response-inline-links,
+.swagger-ui .opblock .tab-header .tab-item.active a.tablinks,
+.swagger-ui .opblock .tab-header .tablinks,
+.swagger-ui .opblock .opblock-section-header .tablinks,
+.swagger-ui .opblock .responses-wrapper h4,
+.swagger-ui .opblock .responses-wrapper h5,
+.swagger-ui .opblock .responses-inner h4,
+.swagger-ui .opblock .responses-inner h5,
+.swagger-ui .opblock .opblock-body p,
+.swagger-ui .opblock .opblock-body i,
+.swagger-ui .opblock .opblock-body .model-deprecated,
+.swagger-ui .opblock .responses-table td .markdown p,
+.swagger-ui .opblock .response-col_description p {
+  color: var(--tr-ink);
+}
+.swagger-ui .opblock .response-col_links a,
+.swagger-ui .opblock .tablinks:hover {
+  color: var(--tr-link);
+}
+.swagger-ui .opblock .tab-item.active {
+  border-bottom-color: var(--tr-accent);
+}
+/* Soulignement de l'onglet Parameters / Responses : Swagger le peint en bleu. */
+.swagger-ui .opblock .opblock-section-header .tab-header .tab-item.active,
+.swagger-ui .opblock .tab-header .tab-item.active,
+.swagger-ui .opblock .tab-item.active,
+.swagger-ui .opblock-section-header .tab-item.active {
+  border-bottom-color: var(--tr-accent) !important;
+}
+.swagger-ui .opblock .tab-header .tab-item,
+.swagger-ui .opblock-section-header .tab-item {
+  border-bottom-color: var(--tr-line-strong);
+}
+/* Onglets Example value / Schema : ce sont des <button class="tablinks"> dont
+   la couleur est héritée d'un ancêtre gris sombre ; l'état actif est sur le <li>. */
+.swagger-ui .opblock .tab li button.tablinks,
+.swagger-ui .opblock .tab-header .tab li button.tablinks,
+.swagger-ui .opblock .opblock-section-header .tab li button.tablinks {
+  color: var(--tr-ink);
+  text-decoration: none;
+  font-family: var(--tr-font-sans);
+}
+.swagger-ui .opblock .tab li.active button.tablinks,
+.swagger-ui .opblock .tab-header .tab li.active button.tablinks,
+.swagger-ui .opblock .opblock-section-header .tab li.active button.tablinks {
+  color: var(--tr-accent);
+}
+.swagger-ui .opblock .tab li button.tablinks:hover {
+  color: var(--tr-link);
+}
+
+/* --- Corps de réponse / curl ---
+   Swagger applique background et police en style inline sur ces blocs :
+   !important est nécessaire pour passer devant. --- */
+.swagger-ui .responses-wrapper .microlight,
+.swagger-ui .responses-wrapper pre.microlight,
+.swagger-ui .live-responses-table .microlight,
+.swagger-ui .responses-inner .microlight,
+.swagger-ui .highlight-code,
+.swagger-ui pre.curl,
+.swagger-ui .curl,
+.swagger-ui .opblock-body pre.microlight,
+.swagger-ui .opblock-body .microlight {
+  background: var(--tr-bg) !important;
+  color: var(--tr-ink) !important;
+  border: 1px solid var(--tr-line);
+  border-radius: var(--tr-radius-control) !important;
+  font-family: var(--tr-font-mono) !important;
+  font-size: 13px !important;
+  padding: 10px 14px;
+}
+.swagger-ui .responses-wrapper .microlight span,
+.swagger-ui .live-responses-table .microlight span,
+.swagger-ui pre.curl span {
+  color: inherit;
+}
+
+/* --- Formulaires (try it out) --- */
+.swagger-ui input[type="text"],
+.swagger-ui input[type="email"],
+.swagger-ui input[type="password"],
+.swagger-ui input[type="number"],
+.swagger-ui input[type="search"],
+.swagger-ui input[type="url"],
+.swagger-ui textarea,
+.swagger-ui select {
+  background: var(--tr-bg);
+  border: 1px solid var(--tr-line-strong);
+  border-radius: var(--tr-radius-control);
+  color: var(--tr-ink);
+  font-family: var(--tr-font-mono);
+  font-size: 13px;
+  padding: 8px 12px;
+  box-shadow: none;
+}
+.swagger-ui input:focus,
+.swagger-ui textarea:focus,
+.swagger-ui select:focus {
+  border-color: var(--tr-accent);
+  outline: 2px solid var(--tr-accent);
+  outline-offset: 2px;
+}
+.swagger-ui select {
+  appearance: none;
+  background-image: none;
+}
+.swagger-ui .checkbox p,
+.swagger-ui .parameters-col_description p,
+.swagger-ui .parameter__deprecated {
+  color: var(--tr-muted);
+}
+.swagger-ui .model-example,
+.swagger-ui .example,
+.swagger-ui .examples {
+  background: var(--tr-bg);
+  border: 1px solid var(--tr-line);
+  border-radius: var(--tr-radius-control);
+}
+
+/* --- Modale Authorize / models --- */
+.swagger-ui .dialog-ux {
+  background: var(--tr-bg);
+}
+.swagger-ui .dialog-ux .modal-ux {
+  background: var(--tr-surface);
+  border: 1px solid var(--tr-line-strong);
+  border-radius: var(--tr-radius-card);
+}
+.swagger-ui .dialog-ux .modal-ux-header {
+  border-bottom: 1px solid var(--tr-line);
+}
+.swagger-ui .dialog-ux .modal-ux-header h3,
+.swagger-ui .dialog-ux .modal-ux-content h4,
+.swagger-ui .dialog-ux .modal-ux-content p {
+  color: var(--tr-ink);
+}
+.swagger-ui .dialog-ux .modal-ux-content {
+  background: var(--tr-surface);
+}
+.swagger-ui .dialog-ux .close-modal {
+  background: transparent;
+  border: none;
+}
+.swagger-ui .models {
+  border: none;
+}
+.swagger-ui .model-box {
+  background: var(--tr-surface);
+  border-color: var(--tr-line);
+}
+.swagger-ui .model-title,
+.swagger-ui .model-box .pointer {
+  color: var(--tr-link);
+  font-family: var(--tr-font-mono);
+}
+.swagger-ui .model {
+  font-family: var(--tr-font-mono);
+}
+.swagger-ui .prop-type {
+  color: var(--tr-warning);
+}
+.swagger-ui .prop-format {
+  color: var(--tr-muted);
+}
+
+/* --- Divers --- */
+.swagger-ui .loading-container .loading::after,
+.swagger-ui .loading-container .loading:before {
+  border-color: var(--tr-accent);
+  border-top-color: transparent;
+}
+.swagger-ui svg {
+  fill: var(--tr-muted);
+}
+.swagger-ui .arrow {
+  fill: var(--tr-muted);
+}
+.swagger-ui .expand-methods svg,
+.swagger-ui .expand-methods {
+  fill: var(--tr-muted);
+  color: var(--tr-muted);
+}
+.swagger-ui .expand-methods:hover svg,
+.swagger-ui .expand-methods:hover {
+  fill: var(--tr-accent);
+  color: var(--tr-accent);
+}
+.swagger-ui .filter .operation-filter-input {
+  background: var(--tr-bg);
+  border-color: var(--tr-line-strong);
+  color: var(--tr-ink);
+}
+.swagger-ui .filter-container {
+  margin: 0 0 15px;
+}
