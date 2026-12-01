@@ -7,6 +7,7 @@ import { provideTranslateService } from '@ngx-translate/core';
 import { Subject } from 'rxjs';
 import { ChannelMember, ChatMessage, MemberEvent } from '@core/models/chat.model';
 import { ChatSocket } from '@core/services/chat-socket';
+import { ConfirmRequest, ConfirmService } from '@core/services/confirm';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
 import { environment } from '@env/environment';
@@ -24,6 +25,25 @@ const fakeSocket = {
   memberEvents: new Subject<MemberEvent>(),
 };
 
+// Fausse modale de confirmation : acceptNext() / cancelNext() décident de la
+// prochaine réponse, et chaque demande est gardée pour être inspectée.
+const confirmDialog = {
+  requests: [] as ConfirmRequest[],
+  nextAnswer: true,
+  acceptNext() {
+    this.nextAnswer = true;
+  },
+  cancelNext() {
+    this.nextAnswer = false;
+  },
+  service: {
+    confirm: (request: ConfirmRequest) => {
+      confirmDialog.requests.push(request);
+      return Promise.resolve(confirmDialog.nextAnswer);
+    },
+  } as unknown as ConfirmService,
+};
+
 describe('ChatWindow', () => {
   let component: ChatWindow;
   let fixture: ComponentFixture<ChatWindow>;
@@ -32,7 +52,13 @@ describe('ChatWindow', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ChatWindow],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), provideTranslateService()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideTranslateService(),
+        { provide: ConfirmService, useValue: confirmDialog.service },
+      ],
     })
       .overrideComponent(ChatWindow, {
         set: { providers: [{ provide: ChatSocket, useValue: fakeSocket }] },
@@ -42,6 +68,8 @@ describe('ChatWindow', () => {
     fixture = TestBed.createComponent(ChatWindow);
     component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
+    confirmDialog.requests.length = 0;
+    confirmDialog.nextAnswer = true;
     await fixture.whenStable();
   });
 
@@ -146,10 +174,11 @@ describe('ChatWindow', () => {
     expect(success).toHaveBeenCalledWith('TOAST.SUCCESS.FILE_SENT');
   });
 
-  it('supprime un message après confirmation', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('supprime un message après confirmation', async () => {
+    confirmDialog.acceptNext();
     const message = { id: 'm1', sender: 'u1', is_deleted: false } as ChatMessage;
     component.deleteMessage(message);
+    await fixture.whenStable();
 
     const req = http.expectOne((r) => r.method === 'DELETE' && r.url.endsWith('/messages/m1/'));
     req.flush(null, { status: 204, statusText: 'No Content' });
@@ -157,9 +186,10 @@ describe('ChatWindow', () => {
     expect(fakeSocket.markDeleted).toHaveBeenCalledWith('m1');
   });
 
-  it("ne supprime rien si l'utilisateur annule", () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+  it("ne supprime rien si l'utilisateur annule la modale", async () => {
+    confirmDialog.cancelNext();
     component.deleteMessage({ id: 'm1', sender: 'u1', is_deleted: false } as ChatMessage);
+    await fixture.whenStable();
 
     http.expectNone((r) => r.method === 'DELETE');
   });
@@ -336,26 +366,29 @@ describe('ChatWindow', () => {
     expect(component.canKick({ id: 'u2', username: 'bob' })).toBe(false);
   });
 
-  it('kick un membre après confirmation', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const info = vi.spyOn(TestBed.inject(ToastService), 'info');
+  it('kick un membre après confirmation', async () => {
     component.kick({ id: 'u2', username: 'bob' });
+    await fixture.whenStable();
+    // La modale est demandée avec la question de kick, et marquée destructive.
+    expect(confirmDialog.requests[0].title).toBe('CHAT.CONFIRM_KICK');
+    expect(confirmDialog.requests[0].danger).toBe(true);
 
     const req = http.expectOne((r) => r.url.endsWith('/remove-member/'));
     expect(req.request.body).toEqual({ user_id: 'u2' });
     req.flush({});
   });
 
-  it("ne kick rien si l'utilisateur annule", () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+  it("ne kick rien si l'utilisateur annule", async () => {
+    confirmDialog.cancelNext();
     component.kick({ id: 'u2', username: 'bob' });
+    await fixture.whenStable();
 
     http.expectNone((r) => r.url.endsWith('/remove-member/'));
   });
 
-  it('bannit un membre après confirmation', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('bannit un membre après confirmation', async () => {
     component.ban({ id: 'u2', username: 'bob' });
+    await fixture.whenStable();
 
     const req = http.expectOne((r) => r.url.endsWith('/ban-member/'));
     expect(req.request.body).toEqual({ user_id: 'u2', reason: '' });
@@ -381,13 +414,13 @@ describe('ChatWindow', () => {
     expect(component.canLeave()).toBe(false);
   });
 
-  it('quitte le channel et revient à la liste', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('quitte le channel et revient à la liste', async () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     loadMe('u2');
     loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
 
     component.leave();
+    await fixture.whenStable();
 
     http
       .expectOne((r) => r.url.endsWith('/leave/'))
@@ -396,8 +429,18 @@ describe('ChatWindow', () => {
     expect(fakeSocket.close).toHaveBeenCalled();
   });
 
-  it("demande un successeur quand le dernier admin quitte", () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it("ne quitte rien si l'utilisateur annule", async () => {
+    confirmDialog.cancelNext();
+    loadMe('u2');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
+
+    component.leave();
+    await fixture.whenStable();
+
+    http.expectNone((r) => r.url.endsWith('/leave/'));
+  });
+
+  it("demande un successeur quand le dernier admin quitte", async () => {
     loadMe('u1');
     loadGroup([
       { id: 'u1', username: 'alice', role: 'ADMIN' },
@@ -406,6 +449,7 @@ describe('ChatWindow', () => {
     ]);
 
     component.leave();
+    await fixture.whenStable();
 
     http
       .expectOne((r) => r.url.endsWith('/leave/'))
@@ -414,18 +458,20 @@ describe('ChatWindow', () => {
     expect(component.successors().map((m) => m.username)).toEqual(['bob', 'carol']);
   });
 
-  it('quitte en désignant le successeur choisi', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('quitte en désignant le successeur choisi', async () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     loadMe('u1');
     loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }, { id: 'u2', username: 'bob' }]);
 
+    // Le choix du successeur vient déjà de la modale d'admin : pas de seconde confirmation.
     component.chooseSuccessor('u2');
+    await fixture.whenStable();
 
     const req = http.expectOne((r) => r.url.endsWith('/leave/'));
     expect(req.request.body).toEqual({ successor_id: 'u2' });
     req.flush(null, { status: 204, statusText: 'No Content' });
     expect(navigate).toHaveBeenCalledWith(['/chat']);
+    expect(confirmDialog.requests).toHaveLength(0);
   });
 
   it("propose de supprimer le channel quand on est son admin", () => {
@@ -442,17 +488,29 @@ describe('ChatWindow', () => {
     expect(component.canDeleteChannel()).toBe(false);
   });
 
-  it('supprime le channel et revient à la liste', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('supprime le channel et revient à la liste', async () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     loadMe('u1');
     loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }]);
 
     component.deleteChannel();
+    await fixture.whenStable();
+    expect(confirmDialog.requests[0].danger).toBe(true);
 
     http.expectOne((r) => r.method === 'DELETE' && r.url.endsWith('/channels/c1/')).flush(null, { status: 204, statusText: 'No Content' });
     expect(navigate).toHaveBeenCalledWith(['/chat']);
     expect(fakeSocket.close).toHaveBeenCalled();
+  });
+
+  it("ne supprime pas le channel si l'utilisateur annule", async () => {
+    confirmDialog.cancelNext();
+    loadMe('u1');
+    loadGroup([{ id: 'u1', username: 'alice', role: 'ADMIN' }]);
+
+    component.deleteChannel();
+    await fixture.whenStable();
+
+    http.expectNone((r) => r.method === 'DELETE');
   });
 
   it('affiche le rôle admin dans la liste des membres', () => {

@@ -210,6 +210,10 @@
     "FRIENDS": "Amigos",
     "USER_PROFILE": "Perfil de usuario"
   },
+  "CONFIRM": {
+    "CANCEL": "Cancelar",
+    "OK": "Confirmar"
+  },
   "TOAST": {
     "REGION_LABEL": "Notificaciones",
     "CLOSE": "Cerrar",

@@ -3,6 +3,7 @@ export { UiAvatar } from './avatar';
 export { UiBadge } from './badge';
 export { UiButton } from './button';
 export { UiCard } from './card';
+export { UiConfirmDialog } from './confirm-dialog';
 export { UiEmptyState } from './empty-state';
 export { UiField } from './field';
 export { UiFileCard } from './file-card';
