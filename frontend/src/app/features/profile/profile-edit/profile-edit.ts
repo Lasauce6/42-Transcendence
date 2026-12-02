@@ -8,6 +8,7 @@ import { AuthService } from '@features/auth/auth';
 import { Router } from '@angular/router';
 import { HttpEventType, HttpResponse } from '@angular/common/http';
 import { UserProfile } from '@core/models/user.model';
+import { ConfirmService } from '@core/services/confirm';
 import { ToastService } from '@core/services/toast';
 
 @Component({
@@ -21,6 +22,7 @@ export class ProfileEdit implements OnDestroy {
   private readonly translate = inject(TranslateService);
   private readonly userService = inject(UserService);
   private readonly toast = inject(ToastService);
+  private readonly confirm = inject(ConfirmService);
   readonly profile = input.required<UserProfile>();
   readonly profileUpdated = output<UserProfile>();
   readonly profileData = signal<ProfileFormData>({
@@ -171,7 +173,12 @@ export class ProfileEdit implements OnDestroy {
   }
 
   async onDeleteAvatar(): Promise<void> {
-    if (!confirm(this.translate.instant('PROFILE.EDIT.CONFIRM_DELETE_AVATAR'))) {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('PROFILE.EDIT.CONFIRM_DELETE_AVATAR'),
+      confirmLabel: this.translate.instant('PROFILE.EDIT.DELETE_AVATAR'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     this.error.set(null);

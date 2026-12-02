@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideTranslateService } from '@ngx-translate/core';
 import { CurrentUser } from '@core/services/current-user';
+import { ConfirmService } from '@core/services/confirm';
 import { ToastService } from '@core/services/toast';
 import { AdminUser } from '../../admin-user.model';
 
@@ -59,12 +60,12 @@ describe('UserList', () => {
     expect(component.selected().size).toBe(0);
   });
 
-  it('supprime les utilisateurs cochés après une seule confirmation', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('supprime les utilisateurs cochés après une seule confirmation', async () => {
+    vi.spyOn(TestBed.inject(ConfirmService), 'confirm').mockResolvedValue(true);
     const success = vi.spyOn(TestBed.inject(ToastService), 'success');
     component.toggle('u1');
     component.toggle('u3');
-    component.removeSelected();
+    await component.removeSelected();
 
     http.expectOne({ method: 'DELETE', url: '/api/users/u1/' }).flush(null);
     http.expectOne({ method: 'DELETE', url: '/api/users/u3/' }).flush(null);

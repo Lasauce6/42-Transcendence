@@ -3,6 +3,7 @@ import { forkJoin } from 'rxjs';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { USER_ROLES, UserRole } from '@core/models/user.model';
 import { CurrentUser } from '@core/services/current-user';
+import { ConfirmService } from '@core/services/confirm';
 import { ToastService } from '@core/services/toast';
 import { AdminService } from '../../admin.service';
 import { AdminUser } from '../../admin-user.model';
@@ -18,6 +19,7 @@ export class UserList implements OnInit {
   private readonly admin = inject(AdminService);
   private readonly toast = inject(ToastService);
   private readonly translate = inject(TranslateService);
+  private readonly confirm = inject(ConfirmService);
   private readonly currentUser = inject(CurrentUser);
 
   // Liste des rôles pour remplir le <select>
@@ -120,13 +122,17 @@ export class UserList implements OnInit {
   }
 
   // Supprime tous les utilisateurs cochés après une seule confirmation
-  removeSelected(): void {
+  async removeSelected(): Promise<void> {
     const ids = [...this.selected()];
     if (ids.length === 0) {
       return;
     }
-    const question = this.translate.instant('ADMIN.USERS.CONFIRM_DELETE_SELECTED', { count: ids.length });
-    if (!window.confirm(question)) {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('ADMIN.USERS.CONFIRM_DELETE_SELECTED', { count: ids.length }),
+      confirmLabel: this.translate.instant('ADMIN.USERS.DELETE'),
+      danger: true,
+    });
+    if (!confirmed) {
       return;
     }
     forkJoin(ids.map((id) => this.admin.deleteUser(id))).subscribe({
@@ -180,11 +186,13 @@ export class UserList implements OnInit {
   }
 
   // Supprime un utilisateur après confirmation
-  remove(user: AdminUser): void {
-    const question = this.translate.instant('ADMIN.USERS.CONFIRM_DELETE', {
-      username: user.username,
+  async remove(user: AdminUser): Promise<void> {
+    const confirmed = await this.confirm.confirm({
+      title: this.translate.instant('ADMIN.USERS.CONFIRM_DELETE', { username: user.username }),
+      confirmLabel: this.translate.instant('ADMIN.USERS.DELETE'),
+      danger: true,
     });
-    if (!window.confirm(question)) {
+    if (!confirmed) {
       return;
     }
     this.admin.deleteUser(user.id).subscribe({
