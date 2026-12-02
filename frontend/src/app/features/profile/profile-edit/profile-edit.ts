@@ -66,8 +66,9 @@ export class ProfileEdit implements OnDestroy {
   });
 
   onLogout(): void {
-    this.authService.logout();
-    this.router.navigate(['/login']);
+    this.authService.signOut().subscribe({
+      complete: () => this.router.navigate(['/login']),
+    });
   }
 
   constructor() {

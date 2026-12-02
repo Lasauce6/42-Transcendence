@@ -106,4 +106,30 @@ describe('AuthService', () => {
 
     expect(currentUser.profile()).toBeNull();
   });
+
+  it('signOut() prévient le back puis vide la session', () => {
+    service.login({ username: 'dems', password: 'secret' }).subscribe();
+    http.expectOne(`${environment.apiUrl}/users/auth/login/`).flush({ access: 'a', refresh: 'r' });
+    http.expectOne(`${environment.apiUrl}/users/me/`).flush(profile);
+
+    service.signOut().subscribe();
+    const req = http.expectOne(`${environment.apiUrl}/logout/`);
+    expect(req.request.method).toBe('POST');
+    expect(service.isLoggedIn()).toBe(true);
+    req.flush(null, { status: 204, statusText: 'No Content' });
+
+    expect(service.token()).toBeNull();
+    expect(service.isLoggedIn()).toBe(false);
+  });
+
+  it("signOut() vide la session même si l'appel échoue", () => {
+    service.login({ username: 'dems', password: 'secret' }).subscribe();
+    http.expectOne(`${environment.apiUrl}/users/auth/login/`).flush({ access: 'a', refresh: 'r' });
+    http.expectOne(`${environment.apiUrl}/users/me/`).flush(profile);
+
+    service.signOut().subscribe();
+    http.expectOne(`${environment.apiUrl}/logout/`).flush(null, { status: 500, statusText: 'Error' });
+
+    expect(service.isLoggedIn()).toBe(false);
+  });
 });
