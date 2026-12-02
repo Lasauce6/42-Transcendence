@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
-import { tap } from 'rxjs';
+import { catchError, finalize, Observable, of, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CurrentUser } from '@core/services/current-user';
 
@@ -166,6 +166,17 @@ export class AuthService {
   }
   completeTwoFactorLogin(access: string, refresh: string) {
     this.setTokens(access, refresh);
+  }
+
+  signOut(): Observable<unknown> {
+    if (!this._token()) {
+      this.logout();
+      return of(null);
+    }
+    return this.http.post(`${environment.apiUrl}/logout/`, {}).pipe(
+      catchError(() => of(null)),
+      finalize(() => this.logout()),
+    );
   }
 
   logout() {
