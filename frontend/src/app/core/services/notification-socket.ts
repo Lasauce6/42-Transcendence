@@ -46,11 +46,18 @@ export class NotificationSocket {
 
   // Crée le websocket et branche les réactions aux événements (message, fermé).
   private connect(): void {
-    const token = this.auth.token();
-    if (!token) {
-      return;
-    }
+    const current = this.auth.token();
+    this.auth.freshToken().subscribe({
+      next: (token) => {
+        if (token && token === current && !this.closedByUs) {
+          this.openSocket(token);
+        }
+      },
+      error: () => {},
+    });
+  }
 
+  private openSocket(token: string): void {
     const ws = new WebSocket(`${environment.wsUrl}/notifications/?token=${token}`);
     this.ws = ws;
 

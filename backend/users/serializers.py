@@ -120,6 +120,8 @@ class ChangePasswordSerializer(serializers.Serializer):
         return value
 
 class UserSerializer(serializers.ModelSerializer):
+    two_fa_enabled = serializers.BooleanField(source='has_2fa', read_only=True)
+
     class Meta:
         model = User
         fields = [

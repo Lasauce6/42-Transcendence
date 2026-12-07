@@ -247,6 +247,15 @@ class ChannelEventsTests(TransactionTestCase):
         """Appelle le client DRF depuis un test async."""
         return await database_sync_to_async(method)(*args, **kwargs)
 
+    async def test_suppression_du_channel_diffusee(self):
+        bob = await self.open_socket(self.bob)
+
+        response = await self.call(self.client.delete, f"/api/channels/{self.channel.id}/")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(await bob.receive_json_from(), {"type": "channel_deleted"})
+        self.assertEqual((await bob.receive_output())["type"], "websocket.close")
+
     async def test_suppression_de_message_diffusee(self):
         from chat.models import Message
 

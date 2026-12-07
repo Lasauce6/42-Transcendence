@@ -28,6 +28,7 @@ from .files import (
 from .models import Attachment, Channel, Message, ChannelMember, ChannelBan
 from .serializers import AttachmentUploadSerializer, ChannelSerializer, MessageSerializer
 from .services import (
+    delete_channel,
     get_or_create_private_channel,
     member_data,
     notify_user,
@@ -60,6 +61,9 @@ class ChannelViewSet(viewsets.ModelViewSet):
         # Le type d'un salon ne change pas après création : un GROUP devenu PRIVATE
         # contournerait la règle « une conversation privée reste à deux ».
         serializer.save(type=serializer.instance.type)
+
+    def perform_destroy(self, instance):
+        delete_channel(instance)
 
     @transaction.atomic
     def perform_create(self, serializer):
