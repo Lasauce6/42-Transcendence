@@ -17,12 +17,13 @@ import { ChatWindow, MAX_FILE_SIZE } from './chat-window';
 const fakeSocket = {
   messages: signal<ChatMessage[]>([]),
   connected: signal(false),
-  open: () => {},
+  open: vi.fn(),
   setHistory: () => {},
   send: () => true,
   close: vi.fn(),
   markDeleted: vi.fn(),
   memberEvents: new Subject<MemberEvent>(),
+  unavailable: new Subject<void>(),
 };
 
 // Fausse modale de confirmation : acceptNext() / cancelNext() décident de la
@@ -82,6 +83,25 @@ describe('ChatWindow', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it("n'ouvre pas une conversation qui n'existe plus", () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    fakeSocket.open.mockClear();
+
+    http.expectOne('/api/channels/').flush([]);
+
+    http.expectNone((r) => r.url.endsWith('/messages/'));
+    expect(fakeSocket.open).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
+  });
+
+  it('revient à la liste quand la conversation est supprimée', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fakeSocket.unavailable.next();
+
+    expect(navigate).toHaveBeenCalledWith(['/chat']);
   });
 
   it("vide le champ après l'envoi d'un message", () => {
@@ -490,9 +510,7 @@ describe('ChatWindow', () => {
     component.leave();
     await fixture.whenStable();
 
-    http
-      .expectOne((r) => r.url.endsWith('/leave/'))
-      .flush({ successor_required: true }, { status: 400, statusText: 'Bad Request' });
+    http.expectNone((r) => r.url.endsWith('/leave/'));
     expect(component.successorRequired()).toBe(true);
     expect(component.successors().map((m) => m.username)).toEqual(['bob', 'carol']);
   });

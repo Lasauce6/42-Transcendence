@@ -30,8 +30,13 @@
       <ui-card [heading]="'PROFILE.SECURITY' | translate">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <p class="max-w-md text-muted">{{ 'PROFILE.SECURITY_TEXT' | translate }}</p>
+          @if (p.two_fa_enabled) {
+          <span class="flex items-center gap-2 text-accent"><ui-icon name="shield" [size]="18" />{{
+            'PROFILE.TWOFA_ENABLED' | translate }}</span>
+          } @else {
           <a uiButton variant="secondary" routerLink="/auth/2fa/setup"><ui-icon name="shield" [size]="18" />{{
             'PROFILE.ENABLE_2FA' | translate }}</a>
+          }
         </div>
       </ui-card>
       <ui-card [heading]="'PROFILE.API_KEYS.TITLE' | translate">

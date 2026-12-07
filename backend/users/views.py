@@ -17,7 +17,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from users.models import Friendship
-from chat.services import find_private_channel, get_or_create_private_channel
+from chat.services import delete_channel, find_private_channel, get_or_create_private_channel
 
 from .jwt_utils import issue_tokens
 from .permissions import Is2FADone, IsSelfOrAdmin
@@ -411,7 +411,7 @@ class FriendshipViewSet(viewsets.ModelViewSet):
         """Supprime la conversation privée entre deux utilisateurs, si elle existe."""
         channel = find_private_channel(a, b)
         if channel is not None:
-            channel.delete()
+            delete_channel(channel)
 
     @action(detail=False, methods=["get"])
     def friends(self, request):

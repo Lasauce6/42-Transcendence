@@ -5,6 +5,7 @@ import { ChatMessage } from '@core/models/chat.model';
 import { ChatSocket } from './chat-socket';
 import { signal } from '@angular/core';
 import { AuthService } from '@features/auth/auth';
+import { of } from 'rxjs';
 
 // Fabrique un faux message pour les tests.
 function fakeMessage(id: string): ChatMessage {
@@ -73,7 +74,7 @@ describe('ChatSocket (messages reçus en direct)', () => {
         ChatSocket,
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { token: signal('abc') } },
+        { provide: AuthService, useValue: { token: signal('abc'), freshToken: () => of('abc') } },
       ],
     });
     socket = TestBed.inject(ChatSocket);
@@ -89,6 +90,15 @@ describe('ChatSocket (messages reçus en direct)', () => {
   function receive(data: object): void {
     FakeWebSocket.last?.onmessage?.({ data: JSON.stringify(data) });
   }
+
+  it('signale la suppression du channel', () => {
+    const gone = vi.fn();
+    socket.unavailable.subscribe(gone);
+
+    receive({ type: 'channel_deleted' });
+
+    expect(gone).toHaveBeenCalledOnce();
+  });
 
   it('garde les fichiers joints du message reçu', () => {
     receive({

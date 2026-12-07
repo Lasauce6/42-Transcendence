@@ -37,7 +37,7 @@
             ><ui-icon name="image" [size]="18" />{{ 'PROFILE.EDIT.CHOOSE_FILE' | translate }}</span>
             <span class="truncate text-sm text-muted">{{ avatarFile()?.name ?? ('PROFILE.EDIT.NO_FILE' | translate) }}</span>
           </span>
-          @if (profile().avatar) {
+          @if (profile().avatar && !profile().avatar!.endsWith('/default.png')) {
             <button uiButton variant="secondary" type="button" (click)="onDeleteAvatar()" [disabled]="deleting()">
               <ui-icon name="trash" [size]="18" />{{ 'PROFILE.EDIT.DELETE_AVATAR' | translate }}
             </button>

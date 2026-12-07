@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import { AppNotification } from '@core/models/notification.model';
 import { NotificationService } from '@core/services/notification';
 import { ToastService } from '@core/services/toast';
@@ -52,7 +53,7 @@ describe('NotificationSocket', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        { provide: AuthService, useValue: { token } },
+        { provide: AuthService, useValue: { token, freshToken: () => of(token()) } },
         { provide: ToastService, useValue: fakeToast },
         { provide: NotificationService, useValue: { add: vi.fn() } },
       ],

@@ -54,6 +54,12 @@ def send_channel_event(channel_id, data):
     )
 
 
+def delete_channel(channel):
+    channel_id = channel.id
+    channel.delete()
+    send_channel_event(channel_id, {"type": "channel_deleted"})
+
+
 def notify_user(recipient, notification_type, entity_type, entity_id, payload):
     """Crée une notification persistée et la pousse sur la socket personnelle de l'utilisateur."""
     from api.models import Notification

@@ -102,7 +102,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def chat_event(self, event):
         data = event["data"]
         await self.send(text_data=json.dumps(data))
-        if data.get("type") in ("member_removed", "member_banned") and data.get(
+        if data.get("type") == "channel_deleted":
+            await self.close()
+        elif data.get("type") in ("member_removed", "member_banned") and data.get(
             "member", {}
         ).get("id") == str(self.user.id):
             await self.close()

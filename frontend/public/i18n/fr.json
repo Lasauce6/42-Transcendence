@@ -147,6 +147,7 @@
     "SECURITY": "Sécurité",
     "SECURITY_TEXT": "Protège ton compte avec la double authentification : un code à usage unique sera demandé à chaque connexion.",
     "ENABLE_2FA": "Activer la 2FA",
+    "TWOFA_ENABLED": "2FA activée",
     "API_KEYS": {
       "TITLE": "Clé API",
       "TEXT": "Génère une clé pour utiliser l'API avec le header X-API-Key. Elle ne sera affichée qu'une seule fois.",

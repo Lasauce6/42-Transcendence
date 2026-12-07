@@ -201,10 +201,14 @@ export class ChatWindow implements OnInit, OnDestroy {
 
     // Conversation supprimée ou plus accessible : on prévient et on revient à la liste.
     this.socket.unavailable.pipe(takeUntilDestroyed()).subscribe(() => {
-      this.toast.info('CHAT.CHANNEL_GONE');
       this.service.loadChannels().subscribe({ error: () => {} }); // retire le channel de la liste
-      this.router.navigate(['/chat']);
+      this.channelGone();
     });
+  }
+
+  private channelGone(): void {
+    this.toast.info('CHAT.CHANNEL_GONE');
+    this.router.navigate(['/chat']);
   }
 
   // Applique un événement de modération : liste des membres, toast, et sortie si on est concerné.
@@ -236,7 +240,6 @@ export class ChatWindow implements OnInit, OnDestroy {
   // ouvre le websocket du channel et récupère son historique.
   ngOnInit(): void {
     this.currentUser.load().subscribe();
-    this.service.loadChannels().subscribe({ error: () => {} });
 
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const id = params.get('id')!;
@@ -246,18 +249,38 @@ export class ChatWindow implements OnInit, OnDestroy {
 
       this.socket.close();
       this.socket.messages.set([]);
-      this.socket.open(id);
 
-      this.service.loadMessages(id).subscribe({
-        next: (history) => {
-          this.socket.setHistory(history);
-          this.loading.set(false);
-        },
-        error: () => {
-          this.loading.set(false);
-          this.error.set(true);
-        },
-      });
+      this.service
+        .loadChannels()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (list) => {
+            if (id !== this.channelId()) return;
+            if (list.some((c) => c.id === id)) {
+              this.openChannel(id);
+            } else {
+              this.channelGone();
+            }
+          },
+          error: () => {
+            this.loading.set(false);
+            this.error.set(true);
+          },
+        });
+    });
+  }
+
+  private openChannel(id: string): void {
+    this.socket.open(id);
+    this.service.loadMessages(id).subscribe({
+      next: (history) => {
+        this.socket.setHistory(history);
+        this.loading.set(false);
+      },
+      error: () => {
+        this.loading.set(false);
+        this.error.set(true);
+      },
     });
   }
 
@@ -452,6 +475,10 @@ export class ChatWindow implements OnInit, OnDestroy {
       if (!confirmed) {
         return;
       }
+      if (this.isChannelAdmin() && this.members().filter((m) => m.role === 'ADMIN').length === 1) {
+        this.successorRequired.set(true);
+        return;
+      }
     }
     this.successorRequired.set(false);
     this.service.leave(this.channelId(), successorId).subscribe({
@@ -486,9 +513,11 @@ export class ChatWindow implements OnInit, OnDestroy {
     if (!confirmed) {
       return;
     }
-    this.service.deleteChannel(this.channelId()).subscribe({
+    const id = this.channelId();
+    this.socket.close();
+    this.service.deleteChannel(id).subscribe({
       next: () => this.afterLeave(),
-      error: () => {},
+      error: () => this.socket.open(id),
     });
   }
 }

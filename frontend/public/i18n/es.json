@@ -147,6 +147,7 @@
     "SECURITY": "Seguridad",
     "SECURITY_TEXT": "Protege tu cuenta con la autenticación en dos pasos: se pedirá un código de un solo uso en cada inicio de sesión.",
     "ENABLE_2FA": "Activar la 2FA",
+    "TWOFA_ENABLED": "2FA activada",
     "API_KEYS": {
       "TITLE": "Clave API",
       "TEXT": "Genera una clave para usar la API con el header X-API-Key. Solo se mostrará una vez.",
