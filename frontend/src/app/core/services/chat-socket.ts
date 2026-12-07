@@ -34,6 +34,8 @@ export class ChatSocket {
   readonly connected = signal(false);
   // Changements de membres reçus du serveur (ajout, retrait, bannissement).
   readonly memberEvents = new Subject<MemberEvent>();
+  // La conversation n'est plus accessible (supprimée, ou on n'en fait plus partie).
+  readonly unavailable = new Subject<void>();
 
   private ws: WebSocket | null = null;
   private channelId = '';
@@ -74,7 +76,7 @@ export class ChatSocket {
       list.map((m) => (m.id === messageId ? { ...m, is_deleted: true, attachments: [] } : m)),
     );
   }
-  
+
   // Ferme la connexion et annule toute tentative de reconnexion.
   close(): void {
     this.closedByUs = true;
@@ -86,32 +88,59 @@ export class ChatSocket {
     this.connected.set(false);
   }
 
-  // Crée le websocket et branche les réactions aux événements (ouvert, message, fermé).
+  // Récupère un token valide (renouvelé si besoin), puis ouvre le websocket.
   private connect(): void {
-    const token = this.auth.token();
-    if (!token) {
-      return;
-    }
+    const channelId = this.channelId;
+    this.auth.freshToken().subscribe({
+      next: (token) => {
+        // Entre-temps, on a pu fermer ou changer de conversation.
+        if (token && !this.closedByUs && channelId === this.channelId) {
+          this.openSocket(token);
+        }
+      },
+      error: () => {}, // refresh impossible : l'utilisateur a été déconnecté
+    });
+  }
 
+  // Crée le websocket et branche les réactions aux événements (ouvert, message, fermé).
+  private openSocket(token: string): void {
     const ws = new WebSocket(`${environment.wsUrl}/chat/${this.channelId}/?token=${token}`);
     this.ws = ws;
+    let opened = false;
+
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      opened = true;
       this.connected.set(true);
     };
 
     ws.onmessage = (event) => {
       if (this.ws !== ws) return;
-      this.receive(JSON.parse(event.data));
+      const data = JSON.parse(event.data);
+      // Le channel vient d'être supprimé par son admin.
+      if (data.type === 'channel_deleted') {
+        this.close();
+        this.unavailable.next();
+        return;
+      }
+      this.receive(data);
     };
 
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.connected.set(false);
-      if (!this.closedByUs) {
-        this.retryTimer = window.setTimeout(() => this.connect(), RETRY_DELAY);
+      if (this.closedByUs) return;
+
+      // Le serveur a refusé la connexion (le token est pourtant valide) :
+      // le channel n'existe plus ou on n'en est plus membre. Inutile de réessayer en boucle.
+      if (!opened) {
+        this.closedByUs = true;
+        this.unavailable.next();
+        return;
       }
+      // Coupure en cours de route (serveur redémarré, réseau…) : on retente.
+      this.retryTimer = window.setTimeout(() => this.connect(), RETRY_DELAY);
     };
   }
 

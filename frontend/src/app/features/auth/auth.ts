@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
-import { catchError, finalize, Observable, of, tap } from 'rxjs';
+import { catchError, finalize, map, Observable, of, shareReplay, tap, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { CurrentUser } from '@core/services/current-user';
 
@@ -162,8 +162,44 @@ export class AuthService {
             this.storage?.setItem('auth_refresh', response.refresh);
           }
         }),
+        // Refresh refusé (refresh token expiré) : la session est finie.
+        catchError((error) => {
+          this.logout();
+          return throwError(() => error);
+        }),
       );
   }
+
+  private refreshInFlight: Observable<string> | null = null;
+
+  // Renvoie un token valide : le renouvelle AVANT l'appel s'il expire dans moins de 30 s.
+  freshToken(): Observable<string | null> {
+    const token = this._token();
+    if (!token || !this.isExpiringSoon(token)) {
+      return of(token);
+    }
+    // Si plusieurs requêtes partent en même temps, elles partagent un seul refresh.
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.refreshAccessToken().pipe(
+        map((response) => response.access),
+        finalize(() => (this.refreshInFlight = null)),
+        shareReplay(1),
+      );
+    }
+    return this.refreshInFlight;
+  }
+
+  // Lit la date d'expiration (exp) écrite dans le token.
+  private isExpiringSoon(token: string): boolean {
+    try {
+      const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const { exp } = JSON.parse(atob(payload));
+      return exp * 1000 - Date.now() < 30_000;
+    } catch {
+      return true;
+    }
+  }
+
   completeTwoFactorLogin(access: string, refresh: string) {
     this.setTokens(access, refresh);
   }
