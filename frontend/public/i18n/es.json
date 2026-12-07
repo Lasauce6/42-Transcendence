@@ -310,7 +310,8 @@
     "MAKE_SUCCESSOR": "Nombrar administrador a {{username}}",
     "ROLE_ADMIN": "Admin",
     "KICK": "Expulsar",
-    "BAN": "Banear"
+    "BAN": "Banear",
+    "CHANNEL_GONE": "Esta conversación ha sido eliminada o ya no tienes acceso a ella."
   },
   "API_DOCS": {
     "TITLE": "Documentación de la API",

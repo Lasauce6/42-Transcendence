@@ -310,7 +310,8 @@
     "MAKE_SUCCESSOR": "Make {{username}} admin",
     "ROLE_ADMIN": "Admin",
     "KICK": "Remove",
-    "BAN": "Ban"
+    "BAN": "Ban",
+    "CHANNEL_GONE": "This conversation was deleted or you no longer have access to it."
   },
   "API_DOCS": {
     "TITLE": "API documentation",

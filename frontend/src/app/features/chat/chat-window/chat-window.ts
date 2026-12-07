@@ -1,4 +1,15 @@
-import { Component, computed, DestroyRef, effect, ElementRef, inject, OnDestroy, OnInit, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  ElementRef,
+  inject,
+  OnDestroy,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpEventType } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -9,16 +20,51 @@ import { ChatSocket } from '@core/services/chat-socket';
 import { ConfirmService } from '@core/services/confirm';
 import { CurrentUser } from '@core/services/current-user';
 import { ToastService } from '@core/services/toast';
-import { UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner, formatFileSize } from '@shared/ui';
+import {
+  UiAlert,
+  UiAvatar,
+  UiBadge,
+  UiButton,
+  UiEmptyState,
+  UiFileCard,
+  UiIcon,
+  UiMessageBubble,
+  UiProgress,
+  UiSpinner,
+  formatFileSize,
+} from '@shared/ui';
 
 // Mêmes règles que le back (backend/chat/files.py) : extensions acceptées et taille max.
-export const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.txt', '.docx', '.xlsx'];
+export const ALLOWED_EXTENSIONS = [
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.pdf',
+  '.txt',
+  '.docx',
+  '.xlsx',
+];
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 Mo
 
 // Page d'une conversation : affiche les messages et permet d'en envoyer.
 @Component({
   selector: 'app-chat-window',
-  imports: [RouterLink, TranslatePipe, UiAlert, UiAvatar, UiBadge, UiButton, UiEmptyState, UiFileCard, UiIcon, UiMessageBubble, UiProgress, UiSpinner],
+  imports: [
+    RouterLink,
+    TranslatePipe,
+    UiAlert,
+    UiAvatar,
+    UiBadge,
+    UiButton,
+    UiEmptyState,
+    UiFileCard,
+    UiIcon,
+    UiMessageBubble,
+    UiProgress,
+    UiSpinner,
+  ],
   providers: [ChatSocket],
   templateUrl: './chat-window.html',
 })
@@ -149,7 +195,16 @@ export class ChatWindow implements OnInit, OnDestroy {
 
     // Modérations reçues en direct : on met à jour la liste des membres, et si on est
     // soi-même retiré ou banni on quitte la conversation (le serveur ferme la socket).
-    this.socket.memberEvents.pipe(takeUntilDestroyed()).subscribe((event) => this.onMemberEvent(event));
+    this.socket.memberEvents
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => this.onMemberEvent(event));
+
+    // Conversation supprimée ou plus accessible : on prévient et on revient à la liste.
+    this.socket.unavailable.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.toast.info('CHAT.CHANNEL_GONE');
+      this.service.loadChannels().subscribe({ error: () => {} }); // retire le channel de la liste
+      this.router.navigate(['/chat']);
+    });
   }
 
   // Applique un événement de modération : liste des membres, toast, et sortie si on est concerné.
@@ -162,7 +217,9 @@ export class ChatWindow implements OnInit, OnDestroy {
     const channelId = this.channelId();
     // Le nom doit être lu avant de modifier la liste : un retrait ne porte que l'id.
     const username =
-      'username' in event.member ? event.member.username : this.members().find((m) => m.id === event.member.id)?.username;
+      'username' in event.member
+        ? event.member.username
+        : this.members().find((m) => m.id === event.member.id)?.username;
 
     this.service.applyMemberEvent(channelId, event);
 
